@@ -69,9 +69,9 @@
           ${['school', 'district', 'division'].map((k, i) => `<button role="tab" class="role ${i === 0 ? 'on' : ''}" data-role="${k}">${{ school: 'School', district: 'District', division: 'Division' }[k]}</button>`).join('')}
         </div>
         <form id="login-form" class="stack-form">
-          <label id="l-school">School ID or name<input id="l-sid" list="l-schools" autocomplete="off" placeholder="Type your School ID, e.g. 114919" value="${Store.mode === 'demo' ? '114919 – Camanci Sur Elementary School' : esc(localStorage.getItem('pirpa:lastid') || '')}"><datalist id="l-schools">${r.map(s => `<option value="${esc(s.id + ' – ' + s.full)}"></option>`).join('')}</datalist></label>
+          <label id="l-school">School ID or name<input id="l-sid" list="l-schools" autocomplete="off" name="pirpa-school" placeholder="Type your School ID, e.g. 114919" value="${Store.mode === 'demo' ? '114919 – Camanci Sur Elementary School' : esc(localStorage.getItem('pirpa:lastid') || '')}"><datalist id="l-schools">${r.map(s => `<option value="${esc(s.id + ' – ' + s.full)}"></option>`).join('')}</datalist></label>
           <label id="l-dist" hidden>District<select id="l-did">${districts.map(d => `<option>${esc(d)}</option>`).join('')}</select></label>
-          <label ${Store.mode === 'demo' ? 'hidden' : ''}>PIN / access code<input id="l-pin" type="password" autocomplete="current-password" inputmode="numeric"></label>
+          <label ${Store.mode === 'demo' ? 'hidden' : ''}>PIN / access code<input id="l-pin" type="password" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="6-digit PIN"></label>
           <button class="btn primary big" type="submit">Sign in</button>
           ${Store.mode === 'demo' ? '<p class="note">Demo mode: no PIN needed, and data stays in this browser. Camanci Sur ES already has its real 3rd-quarter data loaded so you can see the quarter-to-quarter comparison.</p>' : ''}
         </form>
