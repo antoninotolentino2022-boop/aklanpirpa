@@ -14,6 +14,7 @@
   const put = (k, v) => { try { LS.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full: still in memory */ } };
   const key = (sid, q) => `pirpa:rec:${sid}:${q}`;
   let session = get('pirpa:session', null);
+  const lastSent = {};
   let online = !!URL_;
   const listeners = [];
   const emit = s => listeners.forEach(f => { try { f(s); } catch (e) { } });
@@ -73,11 +74,13 @@
       return local;
     },
     async saveRecord(rec, opts) {
-      rec.updated = new Date().toISOString(); rec.synced = false;
-      const k = key(rec.schoolId, rec.quarter); put(k, rec);
+      const k = key(rec.schoolId, rec.quarter);
+      const sig = JSON.stringify(Object.assign({}, rec, { updated: 0, synced: 0 }));
+      if (URL_ && lastSent[k] === sig && !(opts && opts.force)) return { ok: true, where: 'server' };
+      rec.updated = new Date().toISOString(); rec.synced = false; put(k, rec);
       if (!URL_) return { ok: true, where: 'device' };
       if (opts && opts.localOnly) { const box = get('pirpa:outbox', []); if (!box.includes(k)) box.push(k); put('pirpa:outbox', box); emit({ pending: box.length }); return { ok: true, where: 'device' }; }
-      try { const j = await api('saveRecord', { record: rec }); rec.synced = true; rec.updated = j.updated || rec.updated; put(k, rec); flushOutbox(); return { ok: true, where: 'server' }; }
+      try { const j = await api('saveRecord', { record: rec }); lastSent[k] = sig; rec.synced = true; rec.updated = j.updated || rec.updated; put(k, rec); flushOutbox(); return { ok: true, where: 'server' }; }
       catch (e) { if (e.server) throw e; const box = get('pirpa:outbox', []); if (!box.includes(k)) box.push(k); put('pirpa:outbox', box); emit({ pending: box.length }); return { ok: true, where: 'device' }; }
     },
     async listRecords(filter) {
@@ -98,8 +101,17 @@
     async getProfile(schoolId) { return (await this.getRecord(schoolId, 'PROFILE')) || { schoolId, quarter: 'PROFILE', logo: '', address: '', email: '', contact: '', motto: '', staff: [], venue: '', psds: '', psdsPos: 'Public Schools District Supervisor' }; },
     async saveProfile(p) { return this.saveRecord(p); },
     /* ---- photos: separate record so lists stay light; any device can rebuild the deck ---- */
-    async getPhotos(schoolId, quarter) { const r = await this.getRecord(schoolId, 'PHOTOS:' + quarter); return (r && r.photos) || []; },
-    async savePhotos(rec, photos) { return this.saveRecord({ schoolId: rec.schoolId, district: rec.district, quarter: 'PHOTOS:' + rec.quarter, status: rec.status, photos }); },
+    async getPhotos(schoolId, quarter) {
+      const lk = `pirpa:photos:${schoolId}:${quarter}`;
+      if (URL_) { try { const j = await api('getPhotos', { schoolId, quarter }); put(lk, j.photos); return j.photos; } catch (e) { if (e.server) throw e; } }
+      return get(lk, null) || ((get(key(schoolId, 'PHOTOS:' + quarter), {}) || {}).photos) || [];
+    },
+    async savePhotos(rec, photos) {
+      put(`pirpa:photos:${rec.schoolId}:${rec.quarter}`, photos);
+      if (!URL_) return { ok: true, where: 'device' };
+      try { await api('savePhotos', { schoolId: rec.schoolId, quarter: rec.quarter, photos }); return { ok: true, where: 'server' }; }
+      catch (e) { if (e.server) throw e; return { ok: true, where: 'device' }; }
+    },
     /* ---- accounts ---- */
     async listUsers() {
       if (URL_) return (await api('listUsers', {})).users;

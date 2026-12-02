@@ -112,7 +112,7 @@
   }
   function savePhotos() {
     S.rec.captions = S.photos.map(p => p.caption || ''); scheduleSave();
-    clearTimeout(S.ptimer); S.ptimer = setTimeout(() => Store.savePhotos(S.rec, S.photos).catch(e => toast('Photos not saved: ' + e.message, true)), 1200);
+    clearTimeout(S.ptimer2); S.ptimer2 = setTimeout(() => Store.savePhotos(S.rec, S.photos).catch(e => toast('Photos not saved: ' + e.message, true)), 2500);
   }
   const photosForOut = () => S.photos.map(p => ({ data: p.data, caption: p.caption || '' }));
   const outOpts = (extra) => Object.assign({ photos: photosForOut(), logo: (S.profile || {}).logo || null, profile: S.profile }, extra || {});
@@ -161,7 +161,9 @@
     scheduleSave();
   }
   function scheduleProfile() { const el = $('#saved'); if (el) el.textContent = 'Saving profile…'; clearTimeout(S.ptimer); S.ptimer = setTimeout(async () => { try { const r = await Store.saveProfile(S.profile); const e2 = $('#saved'); if (e2) e2.textContent = r.where === 'server' ? 'Profile saved ✓' : 'Profile saved on this device ✓'; } catch (e) { toast('Profile not saved: ' + e.message, true); } }, 900); }
-  function scheduleSave() { $('#saved').textContent = 'Saving…'; clearTimeout(S.timer); S.timer = setTimeout(doSave, 900); }
+  // every change is kept on this device at once; the server copy follows after a short pause in typing
+  function scheduleSave() { $('#saved').textContent = 'Saving…'; try { localStorage.setItem(`pirpa:rec:${S.rec.schoolId}:${S.rec.quarter}`, JSON.stringify(S.rec)); } catch (e) { } clearTimeout(S.timer); S.timer = setTimeout(doSave, Store.mode === 'demo' ? 600 : 4000); }
+  window.addEventListener('beforeunload', () => { if (S.timer && S.rec) { clearTimeout(S.timer); doSave(); } });
   async function doSave() {
     try { const r = await Store.saveRecord(S.rec); const el = $('#saved'); if (el) el.textContent = r.where === 'server' ? 'Saved to server ✓ ' + new Date().toLocaleTimeString('en-PH') : (Store.mode === 'demo' ? 'Saved in this browser ✓' : 'Saved on this device — will sync when online'); header(); }
     catch (e) { const el = $('#saved'); if (el) el.textContent = 'Not saved: ' + e.message; }
@@ -393,7 +395,7 @@
     const sb = $('#submit'); if (sb) sb.onclick = () => busy('Submitting…', async () => {
       if (checksFor(rec, S.prev, S.profile).some(c => c.level === 'error')) throw new Error('Fix the data errors first.');
       rec.status = 'submitted'; rec.submitted = new Date().toISOString(); const r = await Store.saveRecord(rec);
-      if (r.where === 'server') { try { await need('exceljs', 'pptx', 'docx'); for (const k of ['xlsx', 'pptx']) { const [nm, blob] = await makeFile(k, rec, prof, outOpts()); await Store.uploadFile(rec, nm, blob); } } catch (e) { console.warn(e); } }
+      if (r.where === 'server') { try { await need('exceljs', 'pptx', 'docx'); const [nm, blob] = await makeFile('xlsx', rec, prof, outOpts()); await Store.uploadFile(rec, nm, blob); } catch (e) { console.warn(e); } }
       toast(r.where === 'server' ? 'Submitted. The district can see it now.' : 'Marked as submitted on this device. It will reach the district when you are back online.'); viewSchool();
     });
   }
