@@ -67,6 +67,30 @@ Every record is checked before it can be submitted (`js/checks.js`). **To fix** 
 
 PINs are 6 digits, stored hashed, shown once when created or reset, and can be changed by the owner. Six wrong tries lock the ID for 15 minutes. Every sign-in and status change is written to the **Log** sheet with the person's name. The roster is imported once from Excel/CSV (School ID, short name, full name, district, level); new schools and districts get accounts automatically, with a downloadable PIN list per district.
 
+## Capacity, retention and clean-up (computed for 500 schools)
+
+| Item | Per school per quarter | 500 schools per quarter | 5 quarters kept |
+|---|---|---|---|
+| Main record (numbers + narratives) | 10–25 KB | 5–12 MB, 500 rows | 25–60 MB, 2,500 rows |
+| Photos (6, resized to 960 px) | 0.4–0.9 MB, **in Drive** | 200–450 MB | kept 2 quarters ≈ 0.9 GB |
+| Archived Excel on submit | ~1.2 MB | ~600 MB | ~3 GB |
+| Sheet cells used | 27 per record | ~27,000 | ~70,000 of 10,000,000 (under 1%) |
+
+* **Storage**: a free Google account has 15 GB shared with Gmail and Drive. With photos kept 2 quarters and the
+  archived Excel files, expect about 4 GB after 5 quarters. Use a dedicated Gmail account for the system
+  (not a personal one), or a paid Google One plan if the Excel archive is kept longer. The generated files can always be
+  regenerated from the data, so the Excel archive can be cleared any time.
+* **Retention**: the sheet keeps the last **5 quarters** (current + 4 earlier, for comparisons). Older quarters are
+  moved to `Drive/PIRPA One-Encode Files/Archive/PIRPA-<quarter>-records.json` (kept, not deleted). Photos older than
+  2 quarters go to the Drive trash (recoverable for 30 days). Run `installMonthlyCleanup()` once; it then runs on the 1st of each month.
+  Change `KEEP_QUARTERS` / `KEEP_PHOTO_QUARTERS` at the bottom of Code.gs.
+* **Speed at 500 schools**: each school writes only its own row, in parallel (the lock is used only when a new row is created).
+  Lists read four light columns first, then one block of rows. Typing saves to the device at once and to the server after
+  4 seconds of no typing, and unchanged records are not re-sent. Google limits a script to 30 requests running at the same time;
+  extra requests wait in the device queue and are retried automatically, so nothing is lost at the deadline rush.
+* **If more is needed later** (e.g. the whole region): move the Records sheet to one spreadsheet per school year, or to
+  Firebase/Supabase. The front end only talks to `store.js`, so the rest of the system does not change.
+
 ## What changed between Q3 and Q4 2026 (already handled)
 
 | | Q3 2026 | Q4 2026 |
