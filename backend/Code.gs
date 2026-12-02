@@ -1,0 +1,205 @@
+/**
+ * PIRPA ONE-ENCODE — Google Apps Script backend (v2)
+ * Sheets: Roster · Users · Records · Log   |   Drive: /PIRPA One-Encode Files/<quarter>/<district>/<school>/
+ * Deploy: new Google Sheet ▸ Extensions ▸ Apps Script ▸ paste ▸ run setup() once ▸ Deploy ▸ Web app
+ *         (Execute as: Me · Who has access: Anyone) ▸ copy the /exec URL into js/config.js.
+ *
+ * ACCOUNTS (who manages whom)
+ *   division  (SMME admin)   – imports the school roster, manages district and viewer accounts, sees all
+ *   viewer    (SDS/ASDS/CES) – sees all, changes nothing
+ *   district  (PSDS, District PIRPA coordinator) – manages its schools' users, resets their PINs, validates
+ *   school    (School Head, PIRPA encoder)       – encodes; can add or reset users of its own school
+ * Sign-in = School ID (or district name, or AKLAN) + personal 6-digit PIN. PINs are stored hashed.
+ */
+const PART_SIZE = 45000, PARTS = 20, TOKEN_HOURS = 12, MAX_TRIES = 6;
+
+const ss_ = () => SpreadsheetApp.getActiveSpreadsheet();
+const sheet_ = name => ss_().getSheetByName(name);
+const props_ = () => PropertiesService.getScriptProperties();
+const pin_ = () => String(Math.floor(100000 + Math.random() * 900000));
+const hash_ = pin => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, props_().getProperty('SECRET') + '|' + pin).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+const json_ = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+
+/* ---------------------------------------------------------------- setup
+   1) Run setup()               → creates the sheets, the Numancia roster (check the School IDs!), district + division accounts.
+   2) Correct column A of Roster (real School IDs). Add other districts' schools if you like.
+   3) Run createSchoolAccounts() → one School Head account per school. All new PINs appear in the "Initial PINs" sheet.
+   Run createSchoolAccounts() again anytime you add schools; existing accounts are not touched. */
+function setup() {
+  const ss = ss_();
+  const make = (name, header) => { let sh = ss.getSheetByName(name); if (!sh) sh = ss.insertSheet(name); if (sh.getLastRow() === 0) { sh.appendRow(header); sh.setFrozenRows(1); sh.getRange(1, 1, 1, header.length).setFontWeight('bold'); } return sh; };
+  if (!props_().getProperty('SECRET')) props_().setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
+  if (!props_().getProperty('FOLDER')) props_().setProperty('FOLDER', DriveApp.createFolder('PIRPA One-Encode Files').getId());
+  const roster = make('Roster', ['SchoolID', 'ShortName (as in the templates)', 'FullName', 'District', 'Levels (ES/IS/SEC)', 'Active']);
+  roster.getRange('A:A').setNumberFormat('@');
+  make('Users', ['UserID', 'Role', 'Scope', 'Name', 'Position', 'PinHash', 'Active', 'Created', 'LastLogin']);
+  const parts = []; for (let i = 1; i <= PARTS; i++) parts.push('JSON ' + i);
+  make('Records', ['Key', 'SchoolID', 'District', 'Quarter', 'Status', 'Updated', 'UpdatedBy'].concat(parts));
+  make('Log', ['Time', 'User', 'Action', 'Detail']);
+  make('Initial PINs', ['Role', 'Sign-in ID', 'Name', 'PIN', '← give each PIN to its owner, then delete the row']);
+  if (roster.getLastRow() === 1) {
+    // Numancia, as in the official district template. ⚠ Only 114919 is a real School ID — correct the others before step 3.
+    [['114913', 'ALBASAN ES', 'Albasan Elementary School', 'NUMANCIA', 'ES'], ['114914', 'ALIPUTOS ES', 'Aliputos Elementary School', 'NUMANCIA', 'ES'], ['114915', 'BADIO ES', 'Badio Elementary School', 'NUMANCIA', 'ES'], ['114916', 'BUBOG ES', 'Bubog Elementary School', 'NUMANCIA', 'ES'], ['114917', 'BULWANG IS', 'Bulwang Integrated School', 'NUMANCIA', 'IS'], ['114919', 'CAMANCI SUR ES', 'Camanci Sur Elementary School', 'NUMANCIA', 'ES'], ['114918', 'CAMANCI NORTE ES', 'Camanci Norte Elementary School', 'NUMANCIA', 'ES'], ['114920', 'DONGON ES', 'Dongon Elementary School', 'NUMANCIA', 'ES'], ['114921', 'NAVITAS ES', 'Navitas Elementary School', 'NUMANCIA', 'ES'], ['114922', 'PUSIW ES', 'Pusiw Elementary School', 'NUMANCIA', 'ES'], ['114923', 'LAGUINBANUA IS', 'Laguinbanua Integrated School', 'NUMANCIA', 'IS'], ['302000', 'NIS', 'Numancia Integrated School', 'NUMANCIA', 'IS'], ['302001', 'NNSF', 'Numancia National School of Fisheries', 'NUMANCIA', 'SEC']]
+      .forEach(r => roster.appendRow(r.concat(['TRUE'])));
+  }
+  const u = users_();
+  if (!u.some(x => x.role === 'division')) pinNote_(newUser_('division', 'AKLAN', 'SMME – Division PIRPA Admin', 'Senior Education Program Specialist'));
+  Array.from(new Set(roster_().map(r => r.district))).forEach(d => { if (!users_().some(x => x.role === 'district' && x.scope === d)) pinNote_(newUser_('district', d, 'District of ' + d, 'Public Schools District Supervisor')); });
+  SpreadsheetApp.flush();
+}
+function createSchoolAccounts() {
+  roster_().forEach(s => { if (!users_().some(x => x.role === 'school' && x.scope === s.id)) pinNote_(newUser_('school', s.id, 'School Head – ' + s.name, 'School Head')); });
+  Array.from(new Set(roster_().map(r => r.district))).forEach(d => { if (!users_().some(x => x.role === 'district' && x.scope === d)) pinNote_(newUser_('district', d, 'District of ' + d, 'Public Schools District Supervisor')); });
+}
+function pinNote_(u) { sheet_('Initial PINs').appendRow([u.role, u.scope, u.name, u.pin]); }
+function newUser_(role, scope, name, position) {
+  const pin = pin_(); const id = 'U' + Utilities.getUuid().slice(0, 8);
+  sheet_('Users').appendRow([id, role, String(scope).toUpperCase(), name, position, hash_(pin), true, new Date(), '']);
+  return { id, role, scope: String(scope).toUpperCase(), name, position, pin };
+}
+
+/* ---------------------------------------------------------------- entry */
+function doGet() { return json_({ ok: true, service: 'PIRPA One-Encode', time: new Date().toISOString() }); }
+function doPost(e) {
+  try {
+    const req = JSON.parse(e.postData.contents);
+    const fn = ACTIONS[req.action]; if (!fn) throw new Error('Unknown action');
+    const who = (req.action === 'login' || req.action === 'publicRoster') ? null : verify_(req.token);
+    return json_(Object.assign({ ok: true }, fn(req, who)));
+  } catch (err) { return json_({ ok: false, error: String(err && err.message || err) }); }
+}
+
+/* ---------------------------------------------------------------- auth */
+function sign_(p) { const body = Utilities.base64EncodeWebSafe(JSON.stringify(p)); return body + '.' + Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, props_().getProperty('SECRET'))); }
+function verify_(token) {
+  if (!token) throw new Error('Please sign in again.');
+  const [body, sig] = String(token).split('.');
+  if (sig !== Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, props_().getProperty('SECRET')))) throw new Error('Session is not valid. Please sign in again.');
+  const p = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(body)).getDataAsString());
+  if (Date.now() > p.exp) throw new Error('Session expired. Please sign in again.');
+  return p;
+}
+function roster_() {
+  return sheet_('Roster').getDataRange().getValues().slice(1).filter(r => r[0] && String(r[5]).toUpperCase() !== 'FALSE')
+    .map(r => ({ id: String(r[0]), name: String(r[1]), full: String(r[2]), district: String(r[3]).toUpperCase(), levels: String(r[4] || 'ES') }));
+}
+function users_() { return sheet_('Users').getDataRange().getValues().slice(1).map((r, i) => ({ row: i + 2, id: r[0], role: r[1], scope: String(r[2]).toUpperCase(), name: r[3], position: r[4], hash: r[5], active: r[6] === true || String(r[6]).toUpperCase() === 'TRUE', created: r[7], lastLogin: r[8] })); }
+function districtOf_(schoolId) { const s = roster_().find(x => x.id === String(schoolId)); return s ? s.district : (String(schoolId).startsWith('D-') ? String(schoolId).slice(2) : ''); }
+function canSee_(who, schoolId) {
+  if (who.role === 'division' || who.role === 'viewer') return true;
+  const d = districtOf_(schoolId);
+  if (who.role === 'district') return d === who.district;
+  return who.role === 'school' && String(schoolId) === who.schoolId;
+}
+function canWrite_(who, schoolId) { return who.role !== 'viewer' && (who.role !== 'division' || String(schoolId).startsWith('D-')) && canSee_(who, schoolId); }
+function canManage_(who, u) {
+  if (who.role === 'division') return true;
+  if (who.role === 'district') return (u.role === 'school' && districtOf_(u.scope) === who.district) || (u.role === 'district' && u.scope === who.district);
+  if (who.role === 'school') return u.role === 'school' && u.scope === who.schoolId;
+  return false;
+}
+const log_ = (who, action, detail) => { try { sheet_('Log').appendRow([new Date(), who ? who.name + ' (' + (who.schoolId || who.district || who.role) + ')' : '', action, detail]); } catch (e) { } };
+
+/* ---------------------------------------------------------------- records */
+const findRow_ = key => { const f = sheet_('Records').getRange('A:A').createTextFinder(key).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
+const readRow_ = row => JSON.parse(sheet_('Records').getRange(row, 1, 1, 7 + PARTS).getValues()[0].slice(7).join(''));
+
+const ACTIONS = {
+  publicRoster() { return { roster: roster_(), districts: Array.from(new Set(roster_().map(r => r.district))) }; },
+  login(req) {
+    const id = String(req.id || '').trim().toUpperCase(), pin = String(req.pin || '').trim();
+    const cache = CacheService.getScriptCache(), ck = 'tries:' + id, tries = +(cache.get(ck) || 0);
+    if (tries >= MAX_TRIES) throw new Error('Too many wrong PINs. Try again after 15 minutes, or ask your district to reset your PIN.');
+    const h = hash_(pin);
+    const u = users_().find(x => x.active && x.role === (req.role === 'division' ? x.role : req.role) && (req.role !== 'division' || x.role === 'division' || x.role === 'viewer') && x.scope === id && x.hash === h);
+    if (!u) { cache.put(ck, String(tries + 1), 900); throw new Error('Wrong ID or PIN.'); }
+    cache.remove(ck); sheet_('Users').getRange(u.row, 9).setValue(new Date());
+    const s = u.role === 'school' ? roster_().find(x => x.id === u.scope) : null;
+    if (u.role === 'school' && !s) throw new Error('This school is not active in the roster.');
+    const session = { uid: u.id, role: u.role, name: u.name, position: u.position, schoolId: s ? s.id : undefined, district: s ? s.district : (u.role === 'district' ? u.scope : undefined), schoolName: s ? s.full : undefined, exp: Date.now() + TOKEN_HOURS * 3600e3 };
+    session.token = sign_(session); log_(session, 'login', '');
+    return { session, roster: roster_() };
+  },
+  getRecord(req, who) { if (!canSee_(who, req.schoolId)) throw new Error('Not allowed.'); const row = findRow_(req.schoolId + '|' + req.quarter); return { record: row ? readRow_(row) : null }; },
+  saveRecord(req, who) {
+    const rec = req.record, sid = String(rec.schoolId);
+    if (!canWrite_(who, sid)) throw new Error('Not allowed to save this record.');
+    const key = sid + '|' + rec.quarter; const old = findRow_(key) ? readRow_(findRow_(key)) : null;
+    if (who.role === 'school' && rec.status === 'validated' && (!old || old.status !== 'validated')) rec.status = 'submitted';
+    rec.district = districtOf_(sid) || rec.district; rec.updated = new Date().toISOString(); rec.updatedBy = who.name;
+    const txt = JSON.stringify(rec); if (txt.length > PART_SIZE * PARTS) throw new Error('Record too large. Remove a photo or shorten long texts.');
+    const parts = []; for (let i = 0; i < PARTS; i++) parts.push(txt.slice(i * PART_SIZE, (i + 1) * PART_SIZE));
+    const lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try { const row = findRow_(key), values = [key, sid, rec.district, rec.quarter, rec.status || '', rec.updated, who.name].concat(parts); if (row) sheet_('Records').getRange(row, 1, 1, values.length).setValues([values]); else sheet_('Records').appendRow(values); }
+    finally { lock.releaseLock(); }
+    if (!old || old.status !== rec.status) log_(who, 'status', key + ' → ' + rec.status);
+    return { updated: rec.updated };
+  },
+  listRecords(req, who) {
+    const out = [];
+    sheet_('Records').getDataRange().getValues().slice(1).forEach(r => {
+      if (!r[0] || (req.quarter && r[3] !== req.quarter) || (req.district && r[2] !== req.district)) return;
+      if (String(r[3]).startsWith('PHOTOS') || r[3] === 'PROFILE' && !req.profiles) return;
+      if (!canSee_(who, String(r[1]))) return;
+      try { out.push(JSON.parse(r.slice(7).join(''))); } catch (e) { }
+    });
+    return { records: out };
+  },
+  deleteRecord(req, who) {
+    if (!canWrite_(who, req.schoolId) && who.role !== 'division') throw new Error('Not allowed.');
+    const row = findRow_(req.schoolId + '|' + req.quarter); if (row) { if (readRow_(row).status === 'validated' && who.role !== 'division') throw new Error('Validated records can only be removed by the division.'); sheet_('Records').deleteRow(row); log_(who, 'delete', req.schoolId + ' ' + req.quarter); }
+    return {};
+  },
+  uploadFile(req, who) {
+    if (!canSee_(who, req.schoolId)) throw new Error('Not allowed.');
+    const sub = (p, n) => { const it = p.getFoldersByName(n); return it.hasNext() ? it.next() : p.createFolder(n); };
+    const s = roster_().find(x => x.id === String(req.schoolId)) || { id: req.schoolId, name: '' };
+    const folder = sub(sub(sub(DriveApp.getFolderById(props_().getProperty('FOLDER')), req.quarter), districtOf_(req.schoolId)), (s.id + ' ' + s.name).trim());
+    const old = folder.getFilesByName(req.name); while (old.hasNext()) old.next().setTrashed(true);
+    return { url: folder.createFile(Utilities.newBlob(Utilities.base64Decode(req.data), req.mime, req.name)).getUrl() };
+  },
+  /* ---------------- accounts ---------------- */
+  listUsers(req, who) {
+    return { users: users_().filter(u => canManage_(who, u)).map(u => ({ id: u.id, role: u.role, scope: u.scope, name: u.name, position: u.position, active: u.active, lastLogin: u.lastLogin ? new Date(u.lastLogin).toISOString() : '' })) };
+  },
+  saveUser(req, who) {
+    const x = req.user; x.scope = String(x.scope || '').toUpperCase();
+    if (!['school', 'district', 'division', 'viewer'].includes(x.role)) throw new Error('Unknown role.');
+    if (!canManage_(who, x)) throw new Error('You cannot manage this account.');
+    if (x.id) { const u = users_().find(y => y.id === x.id); if (!u || !canManage_(who, u)) throw new Error('Account not found.'); sheet_('Users').getRange(u.row, 4, 1, 4).setValues([[x.name, x.position, u.hash, x.active !== false]]); log_(who, 'user-edit', x.name); return { user: x }; }
+    const nu = newUser_(x.role, x.scope, x.name, x.position); log_(who, 'user-add', nu.name + ' ' + nu.scope); return { user: nu, pin: nu.pin };
+  },
+  resetPin(req, who) {
+    const u = users_().find(y => y.id === req.id); if (!u || !canManage_(who, u)) throw new Error('You cannot reset this PIN.');
+    const pin = pin_(); sheet_('Users').getRange(u.row, 6).setValue(hash_(pin)); log_(who, 'pin-reset', u.name); return { pin };
+  },
+  changeOwnPin(req, who) {
+    const u = users_().find(y => y.id === who.uid); if (!u || u.hash !== hash_(String(req.oldPin))) throw new Error('Current PIN is wrong.');
+    if (!/^\d{6}$/.test(String(req.newPin))) throw new Error('PIN must be 6 digits.');
+    sheet_('Users').getRange(u.row, 6).setValue(hash_(String(req.newPin))); return {};
+  },
+  importRoster(req, who) {
+    if (who.role !== 'division') throw new Error('Only the division can import the roster.');
+    const sh = sheet_('Roster'); const cur = roster_(); const added = [], pins = [];
+    req.rows.forEach(r => {
+      const id = String(r.id).trim(); if (!id) return;
+      const row = sh.getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext();
+      const vals = [id, r.name, r.full, String(r.district).toUpperCase(), r.levels || 'ES', 'TRUE'];
+      if (row) sh.getRange(row.getRow(), 1, 1, 6).setValues([vals]); else { sh.appendRow(vals); added.push(id); }
+      if (!users_().some(u => u.role === 'school' && u.scope === id)) { const u = newUser_('school', id, 'School Head – ' + r.name, 'School Head'); pins.push({ id, name: r.full, district: vals[3], pin: u.pin }); }
+      const d = vals[3]; if (!users_().some(u => u.role === 'district' && u.scope === d)) { const u = newUser_('district', d, 'District of ' + d, 'Public Schools District Supervisor'); pins.push({ id: d, name: 'District of ' + d, district: d, pin: u.pin }); }
+    });
+    log_(who, 'roster-import', req.rows.length + ' rows'); return { added: added.length, pins, roster: roster_() };
+  }
+};
+
+/* ---------------------------------------------------------------- fix a School ID later
+   Type the old and new IDs below, choose fixSchoolId in the menu, click Run. Roster, accounts and records all follow. */
+const FIX_OLD_ID = '', FIX_NEW_ID = '';
+function fixSchoolId() {
+  const o = String(FIX_OLD_ID).trim(), n = String(FIX_NEW_ID).trim(); if (!o || !n) throw new Error('Type FIX_OLD_ID and FIX_NEW_ID first.');
+  const rep = (name, col) => { const sh = sheet_(name); const v = sh.getRange(2, col, Math.max(sh.getLastRow() - 1, 1), 1).getValues(); let k = 0; v.forEach((r, i) => { if (String(r[0]) === o) { sh.getRange(i + 2, col).setValue(n); k++; } }); return k; };
+  const a = rep('Roster', 1), b = rep('Users', 3), c = rep('Records', 2);
+  const sh = sheet_('Records'); const keys = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues(); keys.forEach((r, i) => { if (String(r[0]).startsWith(o + '|')) sh.getRange(i + 2, 1).setValue(n + String(r[0]).slice(o.length)); });
+  Logger.log('Roster ' + a + ', accounts ' + b + ', records ' + c + ' changed from ' + o + ' to ' + n);
+}
