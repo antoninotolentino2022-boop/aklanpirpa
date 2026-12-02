@@ -5,6 +5,7 @@
  *         (Execute as: Me · Who has access: Anyone) ▸ copy the /exec URL into js/config.js.
  *
  * ACCOUNTS (who manages whom)
+ *   super     (creator / full admin) – sees and can edit everything, manages every account incl. division
  *   division  (SMME admin)   – imports the school roster, manages district and viewer accounts, sees all
  *   viewer    (SDS/ASDS/CES) – sees all, changes nothing
  *   district  (PSDS, District PIRPA coordinator) – manages its schools' users, resets their PINs, validates
@@ -52,6 +53,15 @@ function createSchoolAccounts() {
   Array.from(new Set(roster_().map(r => r.district))).forEach(d => { if (!users_().some(x => x.role === 'district' && x.scope === d)) pinNote_(newUser_('district', d, 'District of ' + d, 'Public Schools District Supervisor')); });
 }
 function pinNote_(u) { sheet_('Initial PINs').appendRow([u.role, u.scope, u.name, u.pin]); }
+/* Run this ONCE from the Apps Script editor (select it in the function dropdown ▸ Run) to create a
+   full-access creator/super-admin account. Check the execution log (View ▸ Logs, or Ctrl+Enter) for the PIN;
+   it is also added to the "Initial PINs" sheet. Sign in on the Division tab with this ID and that PIN. */
+function createSuperAdmin() {
+  const id = 'TOLENTINO', name = 'Antoniño F. Tolentino', position = 'Creator / Super Admin';
+  const u = newUser_('super', id, name, position); pinNote_(u);
+  Logger.log('Super admin created. Sign in on the Division tab with ID ' + id + ' and PIN ' + u.pin);
+  return u;
+}
 function newUser_(role, scope, name, position) {
   const pin = pin_(); const id = 'U' + Utilities.getUuid().slice(0, 8);
   sheet_('Users').appendRow([id, role, String(scope).toUpperCase(), name, position, hash_(pin), true, new Date(), '']);
@@ -86,14 +96,14 @@ function roster_() {
 function users_() { return sheet_('Users').getDataRange().getValues().slice(1).map((r, i) => ({ row: i + 2, id: r[0], role: r[1], scope: String(r[2]).toUpperCase(), name: r[3], position: r[4], hash: r[5], active: r[6] === true || String(r[6]).toUpperCase() === 'TRUE', created: r[7], lastLogin: r[8] })); }
 function districtOf_(schoolId) { const s = roster_().find(x => x.id === String(schoolId)); return s ? s.district : (String(schoolId).startsWith('D-') ? String(schoolId).slice(2) : ''); }
 function canSee_(who, schoolId) {
-  if (who.role === 'division' || who.role === 'viewer') return true;
+  if (who.role === 'super' || who.role === 'division' || who.role === 'viewer') return true;
   const d = districtOf_(schoolId);
   if (who.role === 'district') return d === who.district;
   return who.role === 'school' && String(schoolId) === who.schoolId;
 }
-function canWrite_(who, schoolId) { return who.role !== 'viewer' && (who.role !== 'division' || String(schoolId).startsWith('D-')) && canSee_(who, schoolId); }
+function canWrite_(who, schoolId) { return who.role !== 'viewer' && (who.role === 'super' || who.role !== 'division' || String(schoolId).startsWith('D-')) && canSee_(who, schoolId); }
 function canManage_(who, u) {
-  if (who.role === 'division') return true;
+  if (who.role === 'super' || who.role === 'division') return true;
   if (who.role === 'district') return (u.role === 'school' && districtOf_(u.scope) === who.district) || (u.role === 'district' && u.scope === who.district);
   if (who.role === 'school') return u.role === 'school' && u.scope === who.schoolId;
   return false;
@@ -117,7 +127,7 @@ const ACTIONS = {
     const cache = CacheService.getScriptCache(), ck = 'tries:' + id, tries = +(cache.get(ck) || 0);
     if (tries >= MAX_TRIES) throw new Error('Too many wrong PINs. Try again after 15 minutes, or ask your district to reset your PIN.');
     const h = hash_(pin);
-    const u = users_().find(x => x.active && x.role === (req.role === 'division' ? x.role : req.role) && (req.role !== 'division' || x.role === 'division' || x.role === 'viewer') && x.scope === id && x.hash === h);
+    const u = users_().find(x => x.active && x.scope === id && x.hash === h && (req.role === 'division' ? (x.role === 'division' || x.role === 'viewer' || x.role === 'super') : x.role === req.role));
     if (!u) { cache.put(ck, String(tries + 1), 900); throw new Error('Wrong ID or PIN.'); }
     cache.remove(ck); sheet_('Users').getRange(u.row, 9).setValue(new Date());
     const s = u.role === 'school' ? roster_().find(x => x.id === u.scope) : null;
@@ -199,7 +209,8 @@ const ACTIONS = {
   },
   saveUser(req, who) {
     const x = req.user; x.scope = String(x.scope || '').toUpperCase();
-    if (!['school', 'district', 'division', 'viewer'].includes(x.role)) throw new Error('Unknown role.');
+    if (!['school', 'district', 'division', 'viewer', 'super'].includes(x.role)) throw new Error('Unknown role.');
+    if (x.role === 'super' && who.role !== 'super') throw new Error('Only a super admin can create another super admin.');
     if (!canManage_(who, x)) throw new Error('You cannot manage this account.');
     if (x.id) { const u = users_().find(y => y.id === x.id); if (!u || !canManage_(who, u)) throw new Error('Account not found.'); sheet_('Users').getRange(u.row, 4, 1, 4).setValues([[x.name, x.position, u.hash, x.active !== false]]); log_(who, 'user-edit', x.name); return { user: x }; }
     const nu = newUser_(x.role, x.scope, x.name, x.position); log_(who, 'user-add', nu.name + ' ' + nu.scope); return { user: nu, pin: nu.pin };
