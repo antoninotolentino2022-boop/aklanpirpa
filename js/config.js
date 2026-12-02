@@ -4,9 +4,9 @@
 window.PIRPA_CONFIG = {
   /* After deploying backend/Code.gs as a Web App, paste its /exec URL here.
      Empty = DEMO mode (data stays in each browser). */
-  backendUrl: '',
-  siteUrl: '',   // e.g. https://antoninotolentino2022-boop.github.io/aklanpirpa/
-  shortUrl: '',  // e.g. https://tinyurl.com/aklanpirpa — shown with the QR code (img/qr.png)
+  backendUrl: 'https://script.google.com/macros/s/AKfycbzlSyMiL4BCIEeRC2wpKUPcIdrGOL58BBwxFcAioaffEK6EV5Z-jMOJ0zxR08ZqjzRd/exec',
+  siteUrl: 'https://antoninotolentino2022-boop.github.io/aklanpirpa/',
+  shortUrl: 'https://tinyurl.com/aklanpirpa',  // shown with the QR code (img/qr.png)
   division: 'Schools Division of Aklan',
   credit: 'Designed and developed by: Mr. Antoniño F. Tolentino, Head Teacher I, Camanci Sur Elementary School',
 
