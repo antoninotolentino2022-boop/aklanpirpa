@@ -104,6 +104,12 @@ const log_ = (who, action, detail) => { try { sheet_('Log').appendRow([new Date(
 const findRow_ = key => { const f = sheet_('Records').getRange('A:A').createTextFinder(key).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
 const readRow_ = row => JSON.parse(sheet_('Records').getRange(row, 1, 1, 7 + PARTS).getValues()[0].slice(7).join(''));
 
+function photoFolder_(schoolId, quarter) {
+  const sub = (p, n) => { const it = p.getFoldersByName(n); return it.hasNext() ? it.next() : p.createFolder(n); };
+  const s = roster_().find(x => x.id === String(schoolId)) || { id: schoolId, name: '' };
+  return sub(sub(sub(sub(DriveApp.getFolderById(props_().getProperty('FOLDER')), quarter), districtOf_(schoolId) || 'OTHER'), (s.id + ' ' + s.name).trim()), 'photos');
+}
+
 const ACTIONS = {
   publicRoster() { return { roster: roster_(), districts: Array.from(new Set(roster_().map(r => r.district))) }; },
   login(req) {
@@ -129,20 +135,30 @@ const ACTIONS = {
     rec.district = districtOf_(sid) || rec.district; rec.updated = new Date().toISOString(); rec.updatedBy = who.name;
     const txt = JSON.stringify(rec); if (txt.length > PART_SIZE * PARTS) throw new Error('Record too large. Remove a photo or shorten long texts.');
     const parts = []; for (let i = 0; i < PARTS; i++) parts.push(txt.slice(i * PART_SIZE, (i + 1) * PART_SIZE));
-    const lock = LockService.getScriptLock(); lock.waitLock(20000);
-    try { const row = findRow_(key), values = [key, sid, rec.district, rec.quarter, rec.status || '', rec.updated, who.name].concat(parts); if (row) sheet_('Records').getRange(row, 1, 1, values.length).setValues([values]); else sheet_('Records').appendRow(values); }
-    finally { lock.releaseLock(); }
+    const values = [key, sid, rec.district, rec.quarter, rec.status || '', rec.updated, who.name].concat(parts);
+    let row = findRow_(key);
+    if (row) sheet_('Records').getRange(row, 1, 1, values.length).setValues([values]);
+    else { // only creating a new row needs the lock; updates of different schools run in parallel
+      const lock = LockService.getScriptLock(); lock.waitLock(20000);
+      try { row = findRow_(key); if (row) sheet_('Records').getRange(row, 1, 1, values.length).setValues([values]); else sheet_('Records').appendRow(values); } finally { lock.releaseLock(); }
+    }
     if (!old || old.status !== rec.status) log_(who, 'status', key + ' → ' + rec.status);
     return { updated: rec.updated };
   },
   listRecords(req, who) {
-    const out = [];
-    sheet_('Records').getDataRange().getValues().slice(1).forEach(r => {
+    const sh = sheet_('Records'), last = sh.getLastRow(); if (last < 2) return { records: [] };
+    const meta = sh.getRange(2, 1, last - 1, 4).getValues();
+    const want = [];
+    meta.forEach((r, i) => {
       if (!r[0] || (req.quarter && r[3] !== req.quarter) || (req.district && r[2] !== req.district)) return;
-      if (String(r[3]).startsWith('PHOTOS') || r[3] === 'PROFILE' && !req.profiles) return;
+      if (String(r[3]).startsWith('PHOTOS') || (r[3] === 'PROFILE' && !req.profiles)) return;
       if (!canSee_(who, String(r[1]))) return;
-      try { out.push(JSON.parse(r.slice(7).join(''))); } catch (e) { }
+      want.push(i);
     });
+    if (!want.length) return { records: [] };
+    const a = want[0], b = want[want.length - 1]; // rows of one quarter sit together, so one block read is enough
+    const block = sh.getRange(a + 2, 8, b - a + 1, PARTS).getValues(); const out = [];
+    want.forEach(i => { try { out.push(JSON.parse(block[i - a].join(''))); } catch (e) { } });
     return { records: out };
   },
   deleteRecord(req, who) {
@@ -157,6 +173,25 @@ const ACTIONS = {
     const folder = sub(sub(sub(DriveApp.getFolderById(props_().getProperty('FOLDER')), req.quarter), districtOf_(req.schoolId)), (s.id + ' ' + s.name).trim());
     const old = folder.getFilesByName(req.name); while (old.hasNext()) old.next().setTrashed(true);
     return { url: folder.createFile(Utilities.newBlob(Utilities.base64Decode(req.data), req.mime, req.name)).getUrl() };
+  },
+  /* ---------------- photos: kept in Drive, only file ids and captions in the sheet ---------------- */
+  savePhotos(req, who) {
+    if (!canWrite_(who, req.schoolId)) throw new Error('Not allowed.');
+    const folder = photoFolder_(req.schoolId, req.quarter);
+    const it = folder.getFiles(); while (it.hasNext()) it.next().setTrashed(true);
+    const list = (req.photos || []).slice(0, 6).map((p, i) => {
+      const m = String(p.data || '').match(/^data:(image\/[\w+.-]+);base64,(.*)$/); if (!m) return null;
+      const f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], 'photo-' + (i + 1) + '.jpg'));
+      return { id: f.getId(), caption: p.caption || '' };
+    }).filter(Boolean);
+    ACTIONS.saveRecord({ record: { schoolId: req.schoolId, quarter: 'PHOTOS:' + req.quarter, status: '', photos: list } }, who);
+    return { count: list.length };
+  },
+  getPhotos(req, who) {
+    if (!canSee_(who, req.schoolId)) throw new Error('Not allowed.');
+    const row = findRow_(req.schoolId + '|PHOTOS:' + req.quarter); if (!row) return { photos: [] };
+    const list = readRow_(row).photos || [];
+    return { photos: list.map(p => { try { const b = DriveApp.getFileById(p.id).getBlob(); return { data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()), caption: p.caption }; } catch (e) { return null; } }).filter(Boolean) };
   },
   /* ---------------- accounts ---------------- */
   listUsers(req, who) {
@@ -202,4 +237,32 @@ function fixSchoolId() {
   const a = rep('Roster', 1), b = rep('Users', 3), c = rep('Records', 2);
   const sh = sheet_('Records'); const keys = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues(); keys.forEach((r, i) => { if (String(r[0]).startsWith(o + '|')) sh.getRange(i + 2, 1).setValue(n + String(r[0]).slice(o.length)); });
   Logger.log('Roster ' + a + ', accounts ' + b + ', records ' + c + ' changed from ' + o + ' to ' + n);
+}
+
+/* ---------------------------------------------------------------- automatic clean-up
+   Keeps the last KEEP_QUARTERS quarters in the sheet (fast), moves older ones to a JSON archive file in Drive
+   (nothing is deleted for good), and trashes photos older than KEEP_PHOTO_QUARTERS (Drive trash keeps them 30 days).
+   Run installMonthlyCleanup() once; it then runs by itself on the 1st of every month. */
+const KEEP_QUARTERS = 5, KEEP_PHOTO_QUARTERS = 2;
+function archiveOldQuarters() {
+  const sh = sheet_('Records'), last = sh.getLastRow(); if (last < 2) return;
+  const meta = sh.getRange(2, 1, last - 1, 4).getValues();
+  const qs = Array.from(new Set(meta.map(r => String(r[3])).filter(q => /^\d{4}-Q\d$/.test(q)))).sort();
+  const keep = qs.slice(-KEEP_QUARTERS), old = qs.filter(q => !keep.includes(q));
+  const root = DriveApp.getFolderById(props_().getProperty('FOLDER'));
+  const sub = (p, n) => { const it = p.getFoldersByName(n); return it.hasNext() ? it.next() : p.createFolder(n); };
+  old.forEach(q => {
+    const rows = []; meta.forEach((r, i) => { const rq = String(r[3]); if (rq === q || rq === 'PHOTOS:' + q) rows.push(i + 2); });
+    if (!rows.length) return;
+    const data = rows.map(r => sh.getRange(r, 1, 1, 7 + PARTS).getValues()[0]).map(v => { try { return JSON.parse(v.slice(7).join('')); } catch (e) { return null; } }).filter(Boolean);
+    sub(root, 'Archive').createFile('PIRPA-' + q + '-records.json', JSON.stringify(data), 'application/json');
+    rows.reverse().forEach(r => sh.deleteRow(r));
+    log_({ name: 'system' }, 'archive', q + ': ' + data.length + ' records moved to Drive/Archive');
+  });
+  const photoKeep = qs.slice(-KEEP_PHOTO_QUARTERS);
+  qs.filter(q => !photoKeep.includes(q)).forEach(q => { const it = root.getFoldersByName(q); while (it.hasNext()) { const f = it.next(); const ds = f.getFolders(); while (ds.hasNext()) { const d = ds.next(); const ss = d.getFolders(); while (ss.hasNext()) { const p = ss.next().getFoldersByName('photos'); while (p.hasNext()) p.next().setTrashed(true); } } } });
+}
+function installMonthlyCleanup() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'archiveOldQuarters').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('archiveOldQuarters').timeBased().onMonthDay(1).atHour(2).create();
 }
