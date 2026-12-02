@@ -71,6 +71,7 @@
         <form id="login-form" class="stack-form">
           <label id="l-school">School ID or name<input id="l-sid" list="l-schools" autocomplete="off" name="pirpa-school" placeholder="Type your School ID, e.g. 114919" value="${Store.mode === 'demo' ? '114919 – Camanci Sur Elementary School' : esc(localStorage.getItem('pirpa:lastid') || '')}"><datalist id="l-schools">${r.map(s => `<option value="${esc(s.id + ' – ' + s.full)}"></option>`).join('')}</datalist></label>
           <label id="l-dist" hidden>District<select id="l-did">${districts.map(d => `<option>${esc(d)}</option>`).join('')}</select></label>
+          <label id="l-div" hidden>Admin ID<input id="l-divid" autocomplete="off" value="AKLAN"></label>
           <label ${Store.mode === 'demo' ? 'hidden' : ''}>PIN / access code<input id="l-pin" type="password" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="6-digit PIN"></label>
           <button class="btn primary big" type="submit">Sign in</button>
           ${Store.mode === 'demo' ? '<p class="note">Demo mode: no PIN needed, and data stays in this browser. Camanci Sur ES already has its real 3rd-quarter data loaded so you can see the quarter-to-quarter comparison.</p>' : ''}
@@ -89,9 +90,9 @@
       </aside>
     </section>`;
     let role = 'school';
-    $('#main').querySelectorAll('.role').forEach(b => b.onclick = () => { role = b.dataset.role; $('#main').querySelectorAll('.role').forEach(x => x.classList.toggle('on', x === b)); $('#l-school').hidden = role !== 'school'; $('#l-dist').hidden = role !== 'district'; });
+    $('#main').querySelectorAll('.role').forEach(b => b.onclick = () => { role = b.dataset.role; $('#main').querySelectorAll('.role').forEach(x => x.classList.toggle('on', x === b)); $('#l-school').hidden = role !== 'school'; $('#l-dist').hidden = role !== 'district'; $('#l-div').hidden = role !== 'division'; });
     $('#login-form').onsubmit = e => { e.preventDefault(); busy('Signing in…', async () => { const raw = $('#l-sid').value.trim(); const hit = r.find(x => raw.startsWith(x.id) || P.sameSchool(raw, x.full) || P.sameSchool(raw, x.name)); if (role === 'school' && !hit) throw new Error('School not found. Type your 6-digit School ID.'); if (hit) try { localStorage.setItem('pirpa:lastid', hit.id + ' – ' + hit.full); } catch (e) { }
-        const id = role === 'school' ? hit.id : role === 'district' ? $('#l-did').value : 'AKLAN'; await Store.login({ role, id, pin: $('#l-pin').value }); route(); }); };
+        const id = role === 'school' ? hit.id : role === 'district' ? $('#l-did').value : ($('#l-divid').value.trim() || 'AKLAN').toUpperCase(); await Store.login({ role, id, pin: $('#l-pin').value }); route(); }); };
   }
 
   /* ================================================================ SCHOOL */
@@ -118,7 +119,7 @@
   const outOpts = (extra) => Object.assign({ photos: photosForOut(), logo: (S.profile || {}).logo || null, profile: S.profile }, extra || {});
   const checksFor = (rec, prev, profile) => P.runChecks(rec, { prev, profile, roster: Store.roster() });
 
-  function readOnly() { const s = Store.session; return s.role === 'division' || (s.role === 'district' && !S.editingFor); }
+  function readOnly() { const s = Store.session; return s.role === 'division' || ((s.role === 'district' || s.role === 'super') && !S.editingFor); }
 
   const STEPS = [['profile', 'School profile'], ['start', 'Start & details'], ['kpi', 'Performance indicators'], ['narr', 'Accomplishments & narrative'], ['photos', 'Photos & captions'], ['gen', 'Check, generate & submit']];
   function viewSchool() {
@@ -132,7 +133,7 @@
         <div>${back}<h1>${esc(rec.schoolFull)}</h1><p class="sub">${esc(prof.label)} · District of ${esc(rec.district)} · School ID ${esc(rec.schoolId)} · <span class="st st-${rec.status}">${statusLabel(rec.status)}</span>${rec.source && rec.source.startsWith('imported') ? ' · from Excel' : ''}</p></div>
         <div class="meter" title="${comp.done} of ${comp.total} parts done"><div class="meter-num">${comp.pct}%</div><div class="bar"><i style="width:${comp.pct}%"></i></div><div class="meter-l">complete</div></div>
       </div>
-      ${readOnly() ? '<div class="banner">View only. ' + (Store.session.role === 'district' ? '<button class="btn small" id="edit-for">Encode on behalf of this school</button>' : '') + '</div>' : ''}
+      ${readOnly() ? '<div class="banner">View only. ' + ((Store.session.role === 'district' || Store.session.role === 'super') ? '<button class="btn small" id="edit-for">Encode on behalf of this school</button>' : '') + '</div>' : ''}
       <div class="ws">
         <nav class="steps">${STEPS.map(([k, l], i) => `<button class="step ${S.step === k ? 'on' : ''} ${stepState[k] ? 'done' : ''}" data-step="${k}"><span class="num">${stepState[k] ? '✓' : i + 1}</span>${l}${k === 'gen' && chk.length ? `<span class="badge ${nErr ? 'err' : ''}" title="${nErr} to fix, ${chk.length - nErr} to review">${chk.length}</span>` : ''}</button>`).join('')}
           <div class="saved" id="saved">${rec.updated ? 'Last saved ' + new Date(rec.updated).toLocaleString('en-PH') : 'Not saved yet'}</div></nav>
@@ -525,7 +526,7 @@
   function viewSchoolForDistrict() {
     viewSchool();
     // monitor panel for the PSDS
-    if (Store.session.role !== 'district' && Store.session.role !== 'division') return;
+    if (Store.session.role !== 'district' && Store.session.role !== 'division' && Store.session.role !== 'super') return;
     const rec = S.rec, m = rec.monitor;
     const box = document.createElement('section'); box.className = 'monitor';
     box.innerHTML = `<h2>District monitoring &amp; validation</h2>
@@ -597,18 +598,19 @@
   async function viewAccounts() {
     const ses = Store.session; const r = Store.roster();
     const users = await Store.listUsers();
-    const scopeName = u => u.role === 'school' ? ((r.find(x => x.id === u.scope) || {}).full || u.scope) : u.role === 'district' ? 'District of ' + u.scope : 'Division';
+    const scopeName = u => u.role === 'school' ? ((r.find(x => x.id === u.scope) || {}).full || u.scope) : u.role === 'district' ? 'District of ' + u.scope : u.role === 'super' ? 'Super Admin' : 'Division';
     const groups = {}; users.forEach(u => { const k = u.role === 'school' ? ((r.find(x => x.id === u.scope) || {}).district || '?') + ' · ' + scopeName(u) : scopeName(u); (groups[k] = groups[k] || []).push(u); });
     const canAddFor = ses.role === 'school' ? r.filter(x => x.id === ses.schoolId) : ses.role === 'district' ? r.filter(x => x.district === ses.district) : r;
     $('#main').innerHTML = `<section class="accounts"><h1>Accounts</h1>
-      <p class="lead">${ses.role === 'division' ? 'The division keeps the school roster and the district accounts. Districts manage their schools.' : ses.role === 'district' ? 'You manage the accounts of your schools: add an encoder, reset a forgotten PIN, or turn an account off.' : 'Add a PIRPA encoder for your school or reset a PIN. Each person has their own PIN, so the log shows who changed what.'}</p>
+      <p class="lead">${ses.role === 'super' ? 'Full access: every account, every school, every district — including the division account itself.' : ses.role === 'division' ? 'The division keeps the school roster and the district accounts. Districts manage their schools.' : ses.role === 'district' ? 'You manage the accounts of your schools: add an encoder, reset a forgotten PIN, or turn an account off.' : 'Add a PIRPA encoder for your school or reset a PIN. Each person has their own PIN, so the log shows who changed what.'}</p>
       ${Store.mode === 'demo' ? '<p class="note">Demo mode: PINs are shown but not required to sign in.</p>' : ''}
       <div id="pinbox"></div>
       <h2>Add an account</h2>
       <form id="adduser" class="grid3">
         <label>For<select id="u-scope">${ses.role !== 'school' ? `<optgroup label="Schools">${canAddFor.map(x => `<option value="school|${esc(x.id)}">${esc(x.full)}</option>`).join('')}</optgroup>` : canAddFor.map(x => `<option value="school|${esc(x.id)}">${esc(x.full)}</option>`).join('')}
           ${ses.role === 'district' ? `<option value="district|${esc(ses.district)}">District of ${esc(ses.district)}</option>` : ''}
-          ${ses.role === 'division' ? Array.from(new Set(r.map(x => x.district))).map(d => `<option value="district|${esc(d)}">District of ${esc(d)}</option>`).join('') + '<option value="division|AKLAN">Division (admin)</option><option value="viewer|AKLAN">Division (view only: SDS, ASDS, chiefs)</option>' : ''}</select></label>
+          ${ses.role === 'division' || ses.role === 'super' ? Array.from(new Set(r.map(x => x.district))).map(d => `<option value="district|${esc(d)}">District of ${esc(d)}</option>`).join('') + '<option value="division|AKLAN">Division (admin)</option><option value="viewer|AKLAN">Division (view only: SDS, ASDS, chiefs)</option>' + (ses.role === 'super' ? '<option value="super|">Super Admin (full control — type the sign-in ID below)</option>' : '') : ''}</select></label>
+        <label id="u-superid-wrap" hidden>Sign-in ID<input id="u-superid" autocomplete="off" placeholder="e.g. JDOE"></label>
         <label>Name<input id="u-name" required placeholder="Full name"></label>
         <label>Position<input id="u-pos" placeholder="e.g. Teacher III, PIRPA focal"></label>
         <button class="btn primary" type="submit">Add and show PIN</button>
@@ -616,13 +618,14 @@
       <h2>Accounts you manage (${users.length})</h2>
       ${Object.entries(groups).sort().map(([k, list]) => `<h4>${esc(k)}</h4><div class="scroll"><table class="board stack"><thead><tr><th>Name</th><th>Position</th><th>Sign-in ID</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>${list.map(u => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.position)}</td><td>${esc(u.scope)}</td><td>${u.lastLogin ? new Date(u.lastLogin).toLocaleDateString('en-PH') : '—'}</td><td>${u.active === false ? '<span class="st st-returned">Off</span>' : '<span class="st st-validated">Active</span>'}</td><td><button class="btn small" data-reset="${esc(u.id)}">Reset PIN</button> <button class="btn small ghost" data-toggle="${esc(u.id)}">${u.active === false ? 'Turn on' : 'Turn off'}</button></td></tr>`).join('')}</tbody></table></div>`).join('')}
       ${Store.mode !== 'demo' ? `<h2>Change my PIN</h2><form id="mypin" class="grid3"><label>Current PIN<input id="p-old" type="password" inputmode="numeric" required></label><label>New 6-digit PIN<input id="p-new" type="password" inputmode="numeric" pattern="\\d{6}" required></label><button class="btn" type="submit">Change PIN</button></form>` : ''}
-      ${ses.role === 'division' ? `<h2>School roster</h2><p class="note">Import or update all schools at once from an Excel or CSV file with columns: <b>School ID, Short name (as written in the templates), Full name, District, Level (ES/IS/SEC)</b>. New schools get a School Head account with a PIN; new districts get a district account. Existing data is kept.</p>
+      ${ses.role === 'division' || ses.role === 'super' ? `<h2>School roster</h2><p class="note">Import or update all schools at once from an Excel or CSV file with columns: <b>School ID, Short name (as written in the templates), Full name, District, Level (ES/IS/SEC)</b>. New schools get a School Head account with a PIN; new districts get a district account. Existing data is kept.</p>
         <label class="drop"><b>Import roster</b> — Excel or CSV<input type="file" id="rfile" accept=".xlsx,.xls,.csv" hidden></label><div id="rlog"></div>
         <p class="note">${r.length} schools in ${new Set(r.map(x => x.district)).size} districts.</p>` : ''}
     </section>`;
     const showPins = (list, title) => { $('#pinbox').innerHTML = `<div class="ok-box"><b>${esc(title)}</b> Give each PIN only to its owner. It will not be shown again.<table class="board">${list.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.id || '')}</td><td class="pin">${esc(x.pin)}</td></tr>`).join('')}</table>${list.length > 1 ? '<button class="btn small" id="pinxlsx">Download PIN list (Excel)</button>' : ''}</div>`; window.scrollTo(0, 0);
       if ($('#pinxlsx')) $('#pinxlsx').onclick = () => busy('Preparing…', async () => { await need('exceljs'); const wb = new window.ExcelJS.Workbook(); const ws = wb.addWorksheet('PINs'); ws.addRow(['District', 'Sign-in ID', 'Name', 'PIN']).font = { bold: true }; list.forEach(x => ws.addRow([x.district || '', x.id, x.name, x.pin])); ws.columns.forEach(c => c.width = 28); await saveBlob('PIRPA_PINs_' + new Date().toISOString().slice(0, 10) + '.xlsx', new Blob([await wb.xlsx.writeBuffer()])); }); };
-    $('#adduser').onsubmit = e => { e.preventDefault(); busy('Adding…', async () => { const [role, scope] = $('#u-scope').value.split('|'); const j = await Store.saveUser({ role, scope, name: $('#u-name').value.trim(), position: $('#u-pos').value.trim() }); await viewAccounts(); showPins([{ name: j.user.name, id: scope, pin: j.pin }], 'Account added.'); }); };
+    if ($('#u-scope')) $('#u-scope').onchange = e => { $('#u-superid-wrap').hidden = !e.target.value.startsWith('super|'); };
+    $('#adduser').onsubmit = e => { e.preventDefault(); busy('Adding…', async () => { let [role, scope] = $('#u-scope').value.split('|'); if (role === 'super') scope = $('#u-superid').value.trim().toUpperCase(); if (role === 'super' && !scope) throw new Error('Type a sign-in ID for the super admin.'); const j = await Store.saveUser({ role, scope, name: $('#u-name').value.trim(), position: $('#u-pos').value.trim() }); await viewAccounts(); showPins([{ name: j.user.name, id: scope, pin: j.pin }], 'Account added.'); }); };
     $('#main').querySelectorAll('[data-reset]').forEach(b => b.onclick = () => busy('Resetting…', async () => { const u = users.find(x => x.id === b.dataset.reset); const j = await Store.resetPin(u.id); showPins([{ name: u.name, id: u.scope, pin: j.pin }], 'New PIN.'); }));
     $('#main').querySelectorAll('[data-toggle]').forEach(b => b.onclick = () => busy('Saving…', async () => { const u = users.find(x => x.id === b.dataset.toggle); await Store.saveUser(Object.assign({}, u, { active: u.active === false })); await viewAccounts(); }));
     if ($('#mypin')) $('#mypin').onsubmit = e => { e.preventDefault(); busy('Saving…', async () => { await Store.changeOwnPin($('#p-old').value, $('#p-new').value); toast('PIN changed'); e.target.reset(); }); };
