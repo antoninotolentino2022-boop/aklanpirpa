@@ -25,12 +25,14 @@ window.PIRPA_CONFIG = {
   /* About the designer page */
   designer: {
     name: 'Mr. Antoniño F. Tolentino',
-    title: 'Head Teacher I, Camanci Sur Elementary School',
+    title: 'Head Teacher I, Camanci Sur Elementary School · District ICT Coordinator, District of Numancia',
+    photo: 'img/designer.jpg',
     lines: [
-      'Head Teacher of Camanci Sur Elementary School since 2016, and District ICT Coordinator of the District of Numancia.',
-      'Began his DepEd service at Altavas Elementary School, and served as Teacher-in-Charge of Eahog Elementary School and Sapa Primary School.',
-      'A former journalist with almost two decades of writing for print and online.',
-      'Builds tools that save teachers and school heads time: the CIAN (Complete Intelligent Attendance Network) DTR App, MARTH (Mentoring and Readying Tomorrow\'s Headliners) for schools press conference training, the Division of Aklan MOOE Liquidation Portal, and PIRPA One-Encode.'
+      'Presently Head Teacher I of Camanci Sur Elementary School in the District of Numancia, and the District’s ICT Coordinator.',
+      'A former journalist with almost two decades of writing for print and online, before moving into teaching and school leadership.',
+      'Began his DepEd service at Altavas Elementary School, and served as Teacher-in-Charge of Eahog Elementary School and Sapa Primary School before becoming Head Teacher of Camanci Sur Elementary School in 2016.',
+      'Builds tools that save teachers and school heads time and effort: CIAN (Complete Intelligent Attendance Network), a DTR system; MARTH (Mentoring And Readying Tomorrow’s Headliners), a Schools Press Conference trainer app; the Division of Aklan MOOE Portal, for a fast and accurate system of liquidation; and PIRPA One-Encode.',
+      'Also designs and vibe-codes games that make learning fun — among them Laging Handa, a Roblox-like game that teaches survival during active-shooter incidents, earthquakes and other disasters, plus other games that promote learning and Aklanon culture.'
     ]
   },
 
@@ -40,7 +42,12 @@ window.PIRPA_CONFIG = {
       { who: 'System questions and problems', name: 'Antoniño F. Tolentino', detail: 'Camanci Sur Elementary School · 114919@deped.gov.ph · 0906 023 8448' },
       { who: 'District PIRPA concerns (District of Numancia)', name: 'Jannie P. Nagamos', detail: 'Principal III, Bulwang Integrated School · District PIRPA Coordinator' },
       { who: 'Forgotten PIN', name: 'Your district', detail: 'The PSDS or District PIRPA Coordinator can reset it from Accounts.' }
-    ]
+    ],
+    donate: {
+      message: 'If you like this app, you may support future endeavors by donating with love.',
+      gcash: '0906 023 8448',
+      qr: 'img/gcash_qr.jpg'
+    }
   },
 
   /* Generic narrative used for every school (tokens are listed in js/narrative.js).

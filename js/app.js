@@ -162,8 +162,10 @@
     scheduleSave();
   }
   function scheduleProfile() { const el = $('#saved'); if (el) el.textContent = 'Saving profile…'; clearTimeout(S.ptimer); S.ptimer = setTimeout(async () => { try { const r = await Store.saveProfile(S.profile); const e2 = $('#saved'); if (e2) e2.textContent = r.where === 'server' ? 'Profile saved ✓' : 'Profile saved on this device ✓'; } catch (e) { toast('Profile not saved: ' + e.message, true); } }, 900); }
-  // every change is kept on this device at once; the server copy follows after a short pause in typing
-  function scheduleSave() { $('#saved').textContent = 'Saving…'; try { localStorage.setItem(`pirpa:rec:${S.rec.schoolId}:${S.rec.quarter}`, JSON.stringify(S.rec)); } catch (e) { } clearTimeout(S.timer); S.timer = setTimeout(doSave, Store.mode === 'demo' ? 600 : 4000); }
+  // every change is kept on this device at once; the server copy follows after a short pause in typing.
+  // Marking the record unsynced here (before the server call ever fires) is what stops a reopen —
+  // on this device or another — from fetching an older server copy and clobbering what was just typed.
+  function scheduleSave() { $('#saved').textContent = 'Saving…'; S.rec.synced = false; try { localStorage.setItem(`pirpa:rec:${S.rec.schoolId}:${S.rec.quarter}`, JSON.stringify(S.rec)); } catch (e) { } clearTimeout(S.timer); S.timer = setTimeout(doSave, Store.mode === 'demo' ? 600 : 4000); }
   window.addEventListener('beforeunload', () => { if (S.timer && S.rec) { clearTimeout(S.timer); doSave(); } });
   async function doSave() {
     try { const r = await Store.saveRecord(S.rec); const el = $('#saved'); if (el) el.textContent = r.where === 'server' ? 'Saved to server ✓ ' + new Date().toLocaleTimeString('en-PH') : (Store.mode === 'demo' ? 'Saved in this browser ✓' : 'Saved on this device — will sync when online'); header(); }
@@ -695,9 +697,11 @@
     if ($('#dl-tpl')) $('#dl-tpl').onclick = () => busy('Preparing…', async () => saveBlob(`Official_PIRPA_Template_${qtag(S.quarter)}.xlsx`, new Blob([await getTemplate(S.quarter)])));
   }
   function viewSupport() {
-    const c = (CFG().support || {}).contacts || [];
+    const sup = CFG().support || {}; const c = sup.contacts || []; const don = sup.donate;
+    const donateHtml = don ? `<h2>Support this project</h2><div class="donate"><div class="donate-qr"><img src="${esc(don.qr)}" alt="GCash QR"></div><div class="donate-info"><p>${esc(don.message)}</p><p class="gcash"><b>GCash:</b> <span class="mono-num">${esc(don.gcash)}</span></p></div></div>` : '';
     $('#main').innerHTML = `<section class="info"><h1>Support</h1>
       <div class="cards">${c.map(x => `<div class="card"><small>${esc(x.who)}</small><b>${esc(x.name)}</b><span>${esc(x.detail)}</span></div>`).join('')}</div>
+      ${donateHtml}
       <h2>Quick fixes</h2><dl class="faq">
         <dt>I forgot my PIN.</dt><dd>Ask your PSDS or District PIRPA Coordinator. They can reset it from Accounts in a few seconds.</dd>
         <dt>"Saved on this device — will sync when online".</dt><dd>Your work is safe on this device. Keep the page open or come back later on the same device; it uploads by itself when the internet returns.</dd>
@@ -722,8 +726,10 @@
   }
   function viewAbout() {
     const d = CFG().designer || {};
+    const mono = esc((d.name || '').replace(/^(Mr|Ms|Mrs|Dr)\.?\s+/, '').split(/\s+/).filter(w => /^[A-ZÑ]/.test(w)).map(w => w[0]).slice(0, 2).join(''));
+    const avatar = d.photo ? `<img class="avatar" src="${esc(d.photo)}" alt="${esc(d.name || '')}" onerror="this.outerHTML='<div class=mono>${mono}</div>'">` : `<div class="mono">${mono}</div>`;
     $('#main').innerHTML = `<section class="info about"><h1>About the designer</h1>
-      <div class="about-head"><div class="mono">${esc((d.name || '').replace(/^(Mr|Ms|Mrs|Dr)\.?\s+/, '').split(/\s+/).filter(w => /^[A-ZÑ]/.test(w)).map(w => w[0]).slice(0, 2).join(''))}</div><div><b>${esc(d.name || '')}</b><span>${esc(d.title || '')}</span></div></div>
+      <div class="about-head">${avatar}<div><b>${esc(d.name || '')}</b><span>${esc(d.title || '')}</span></div></div>
       ${(d.lines || []).map(l => `<p>${esc(l)}</p>`).join('')}
       <p class="credit">${esc(CFG().credit || '')}</p></section>`;
   }

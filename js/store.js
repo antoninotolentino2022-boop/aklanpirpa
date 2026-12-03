@@ -24,7 +24,10 @@
     const body = JSON.stringify(Object.assign({ action, token: session && session.token }, payload || {}));
     const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 25000);
     try {
-      const res = await fetch(URL_, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', signal: ctl.signal });
+      // keepalive lets this request finish even if the tab is closed or navigated away right
+      // after it's sent (e.g. the save fired from beforeunload) — without it the browser can
+      // simply drop the in-flight request, so a last-second edit never reaches the server.
+      const res = await fetch(URL_, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', signal: ctl.signal, keepalive: true });
       const j = await res.json();
       if (!j.ok) throw Object.assign(new Error(j.error || 'Server error'), { server: true });
       online = true; emit({ online: true }); return j;
@@ -70,7 +73,16 @@
     logout() { session = null; LS.removeItem('pirpa:session'); },
     async getRecord(schoolId, quarter) {
       const local = get(key(schoolId, quarter), null);
-      if (URL_) { try { const j = await api('getRecord', { schoolId, quarter }); const remote = j.record; if (remote && (!local || !local.updated || (remote.updated || '') >= (local.updated || '') || local.synced)) { put(key(schoolId, quarter), Object.assign(remote, { synced: true })); return remote; } } catch (e) { if (e.server) throw e; } }
+      if (URL_) {
+        try {
+          const j = await api('getRecord', { schoolId, quarter }); const remote = j.record;
+          // Only let the server copy replace what's on this device when this device has
+          // no edits still waiting to go up (local.synced) and the server copy isn't older.
+          // A record with unsynced local edits must never be overwritten here, or whatever
+          // the person just typed — but hadn't gone up yet — would quietly disappear.
+          if (remote && (!local || (local.synced && (remote.updated || '') >= (local.updated || '')))) { put(key(schoolId, quarter), Object.assign(remote, { synced: true })); return remote; }
+        } catch (e) { if (e.server) throw e; }
+      }
       return local;
     },
     async saveRecord(rec, opts) {
