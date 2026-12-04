@@ -34,6 +34,23 @@
     for (const k of ['title', 'section', 'content', 'thanks']) { try { const b = await (await fetch('img/bg_' + k + '.jpg')).blob(); assets[k] = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); } catch (e) { } }
     return assets;
   }
+  /* ---------- photos for a district deck: pulled from every school, picked by importance so the deck isn't flooded ---------- */
+  async function districtPhotos(rows, quarter) {
+    const withRec = rows.filter(r => r.rec);
+    const perSchool = (await Promise.all(withRec.map(async r => {
+      try {
+        const ph = await Store.getPhotos(r.s.id, quarter);
+        return ph.filter(p => p && p.data).map(p => ({ data: p.data, caption: p.caption || '', _school: r.s.name, _rank: (r.rec.status === 'validated' ? 2 : r.rec.status === 'submitted' ? 1 : 0) + (p.caption && p.caption.trim() ? 0.5 : 0) }));
+      } catch (e) { return []; }
+    }))).filter(list => list.length);
+    // round-robin across schools (most "important" school in each round first) so one school can't crowd out the rest
+    const order = []; let round = 0;
+    while (order.length < 12 && perSchool.some(list => list.length > round)) {
+      perSchool.map(list => list[round]).filter(Boolean).sort((a, b) => b._rank - a._rank).forEach(p => { if (order.length < 12) order.push(p); });
+      round++;
+    }
+    return order.map(p => ({ data: p.data, caption: [p._school, p.caption].filter(Boolean).join(' — ') }));
+  }
   const templateCache = {};
   async function getTemplate(qid) {
     const prof = P.PROFILES[qid]; if (!prof.template) throw new Error(`No official template is set for ${prof.label}. Division: add it in Quarter setup.`);
@@ -448,7 +465,7 @@
       <h2>District outputs</h2>
       <div class="outs">
         <button class="out" data-d="xlsx"><span class="ext xlsx">XLSX</span><b>District Consolidated Performance Indicators</b><small>Official template, one row per school</small></button>
-        <button class="out" data-d="pptx"><span class="ext pptx">PPTX</span><b>District PIRPA/MEA Presentation</b><small>All schools rolled up, per-school tables</small></button>
+        <button class="out" data-d="pptx"><span class="ext pptx">PPTX</span><b>District PIRPA/MEA Presentation</b><small>All schools rolled up, with graphs, photos and highlights picked by importance</small></button>
         <button class="out" data-d="zip"><span class="ext zip">ZIP</span><b>All school files</b><small>Every school's five files, in folders</small></button>
       </div>
       <div class="grid2">
@@ -481,7 +498,7 @@
       const all = applyPicks(rows.map(r => r.rec || P.blankRecord(r.s, S.quarter)), S.drec);
       const meta = { district: d, preparer: $('#d-prep').value, presenter: $('#d-pres').value };
       if (b.dataset.d === 'xlsx') { await need('exceljs'); const r = await P.buildWorkbook(await getTemplate(S.quarter), all, S.quarter, 'district', meta); if (r.log.length) toast(r.log.join(' '), true); await saveBlob(`${d}_${qtag(S.quarter)}_District-PIRPA-Consolidated.xlsx`, new Blob([r.buffer])); }
-      if (b.dataset.d === 'pptx') { await need('pptx'); const prev = P.PROFILES[S.quarter].compareWith ? await Store.listRecords({ quarter: P.PROFILES[S.quarter].compareWith, district: d }) : []; const deck = await P.buildDeck(all, S.quarter, { mode: 'district', district: d, presenter: meta.presenter, assets: await getAssets(), prevRecs: prev.length ? prev : null }); await saveBlob(`${d}_${qtag(S.quarter)}_District-PIRPA-MEA_Presentation.pptx`, await deck.write({ outputType: 'blob' })); }
+      if (b.dataset.d === 'pptx') { await need('pptx'); const prev = P.PROFILES[S.quarter].compareWith ? await Store.listRecords({ quarter: P.PROFILES[S.quarter].compareWith, district: d }) : []; const photos = await districtPhotos(rows, S.quarter); const deck = await P.buildDeck(all, S.quarter, { mode: 'district', district: d, presenter: meta.presenter, assets: await getAssets(), prevRecs: prev.length ? prev : null, photos }); await saveBlob(`${d}_${qtag(S.quarter)}_District-PIRPA-MEA_Presentation.pptx`, await deck.write({ outputType: 'blob' })); }
       if (b.dataset.d === 'zip') { await need('zip', 'exceljs', 'pptx', 'docx'); const z = new window.JSZip(); for (const r of rows.filter(x => x.rec)) { const f = z.folder(r.s.name); const pf = await Store.getProfile(r.s.id), ph = await Store.getPhotos(r.s.id, S.quarter); for (const [k] of OUT) { const [nm, blob] = await makeFile(k, r.rec, P.PROFILES[S.quarter], { prev: null, photos: ph, logo: pf.logo || null, profile: pf }); f.file(nm, blob); } } await saveBlob(`${d}_${qtag(S.quarter)}_All-School-PIRPA-files.zip`, await z.generateAsync({ type: 'blob' })); }
     }));
     $('#main').querySelectorAll('[data-pick]').forEach(cb => cb.onchange = () => { S.drec.picks = S.drec.picks || {}; S.drec.picks[cb.dataset.pick] = cb.checked; saveDrec(); });
