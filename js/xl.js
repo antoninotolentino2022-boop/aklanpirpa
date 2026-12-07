@@ -17,7 +17,7 @@
   }
   function aoa(ws) { return g.XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: true }); }
 
-  function locateTable(rows) {
+  function locateTable(rows, schools) {
     // header row = first row with a cell exactly "School"
     for (let r = 0; r < Math.min(rows.length, 25); r++) {
       const row = rows[r] || [];
@@ -26,14 +26,14 @@
     // fallback (e.g. MOOE sheet has no "School" header): first row naming a roster school
     for (let r = 0; r < Math.min(rows.length, 30); r++) {
       const row = rows[r] || [];
-      for (let c = 0; c < 4; c++) if (typeof row[c] === 'string' && P.ROSTER.some(s => P.sameSchool(row[c], s.name))) return { header: r - 1, nameCol: c };
+      for (let c = 0; c < 4; c++) if (typeof row[c] === 'string' && (schools || P.ROSTER).some(s => [s.name, s.full].some(x => x && P.norm(x) === P.norm(row[c])))) return { header: r - 1, nameCol: c };
     }
     return null;
   }
 
   // Returns [{name, values:{key:val}}] for each data row of a KPI sheet
-  function readKpiRows(rows, def) {
-    const loc = locateTable(rows); if (!loc) return [];
+  function readKpiRows(rows, def, schools) {
+    const loc = locateTable(rows, schools); if (!loc) return [];
     const start = colIdx(def.startCol) - 1, out = [];
     for (let r = loc.header + 1; r < rows.length; r++) {
       const row = rows[r] || [];
@@ -172,7 +172,7 @@
     // school name from dashboard
     let fileSchool = '';
     names.forEach(n => aoa(wb.Sheets[n]).slice(0, 12).forEach(row => (row || []).forEach((v, i) => { if (typeof v === 'string' && /^Name of School:?\s*$/i.test(v) && row[i + 1]) fileSchool = fileSchool || String(row[i + 1]); })));
-    const target = opts.school ? [opts.school] : P.ROSTER;
+    const target = opts.school ? [opts.school] : (opts.roster && opts.roster.length ? opts.roster : P.ROSTER); // live roster when given, so every district's files match
     const res = {};
     const recFor = s => (res[s.name] = res[s.name] || { kpi: {}, notes: {}, sections: {}, people: {} });
 
@@ -180,10 +180,11 @@
       const sn = findSheetName(names, def.sheet);
       if (!sn) { if (profile.kpis.includes(id)) log.push(`No "${def.title}" sheet found in the file.`); continue; }
       const rows = aoa(wb.Sheets[sn]);
-      const data = readKpiRows(rows, def);
+      const data = readKpiRows(rows, def, target);
       if (id === 'crla') { const pm = sn.match(/BOSY|MOSY|EOSY/i); if (pm && pm[0].toUpperCase() !== profile.period) log.push(`CRLA sheet is ${pm[0].toUpperCase()}; this quarter expects ${profile.period}.`); }
       for (const s of target) {
-        let row = data.find(d => d.name && P.sameSchool(d.name, s.name)) || (fileSchool && P.sameSchool(fileSchool, s.name) ? data.find(d => d.name && P.sameSchool(d.name, fileSchool)) : null);
+        const exact = d => d.name && [s.name, s.full].some(x => x && P.norm(x) === P.norm(d.name));
+        let row = data.find(exact) || data.find(d => d.name && (P.sameSchool(d.name, s.name) || (s.full && P.sameSchool(d.name, s.full)))) || (fileSchool && P.sameSchool(fileSchool, s.name) ? data.find(d => d.name && P.sameSchool(d.name, fileSchool)) : null);
         if (!row && opts.school) {
           // single-school file: use the only named row, else first row with data
           const named = data.filter(d => d.name);
@@ -232,6 +233,51 @@
   function wsFind(wb, patterns) { for (const re of patterns) { const w = wb.worksheets.find(x => re.test(x.name)); if (w) return w; } return null; }
   function cellText(ws, r, c) { return String(txt(ws.getCell(r, c).value) || '').trim(); }
 
+  /* ---------- grow a school table: insert rows like Excel does (shift refs in every sheet, move merges, copy the row's look) ---------- */
+  const colNum = L => L.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  function plainFormulas(wb) { // shared formulas don't survive row moves: turn them into ordinary ones first
+    wb.eachSheet(w => w.eachRow({ includeEmpty: false }, row => row.eachCell({ includeEmpty: false }, c => {
+      const v = c.value; if (!v || typeof v !== 'object') return;
+      if ('sharedFormula' in v || ('formula' in v && (v.shareType || v.ref))) { const f = c.formula; if (f) c.value = { formula: f, result: v.result }; }
+    })));
+  }
+  // rewrite one formula: refs to sheet `target` at row >= pos move down n; a range ending on the table's last row grows with it
+  function shiftFormula(f, homeIsTarget, targetName, pos, n, tableStart) {
+    const quoted = targetName.replace(/'/g, "''");
+    return f.split(/("(?:[^"]|"")*")/).map((part, i) => i % 2 ? part : part.replace(/((?:'(?:[^']|'')+'|[A-Za-z0-9_.]+)!)?(\$?)([A-Z]{1,3})(\$?)(\d+)(?::(\$?)([A-Z]{1,3})(\$?)(\d+))?(?![\w(!])/g,
+      (m, sheet, d1, c1, d2, r1, d3, c2, d4, r2) => {
+        if (sheet) { const nm = sheet.slice(0, -1).replace(/^'|'$/g, ''); if (nm.replace(/''/g, "'") !== targetName && nm !== quoted) return m; }
+        else if (!homeIsTarget) return m;
+        let a = +r1, b = r2 != null ? +r2 : null;
+        if (b == null) { if (a >= pos) a += n; return (sheet || '') + d1 + c1 + d2 + a; }
+        if (a >= pos) { a += n; b += n; } else if (b >= pos || (b === pos - 1 && a >= tableStart)) b += n;
+        return (sheet || '') + d1 + c1 + d2 + a + ':' + d3 + c2 + d4 + b;
+      })).join('');
+  }
+  function growRows(ws, pos, n, tableStart) {
+    const wb = ws.workbook || ws._workbook; if (!n || !wb) return;
+    plainFormulas(wb);
+    const merges = Object.values(ws._merges || {}).filter(Boolean).map(m => m.range || (m.tl + ':' + m.br));
+    const moved = [];
+    merges.forEach(rg => { const [a, b] = rg.split(':'); const ra = +a.replace(/\D/g, ''), rb = +b.replace(/\D/g, '');
+      if (rb >= pos) { ws.unMergeCells(rg); moved.push([a.replace(/\d/g, ''), ra >= pos ? ra + n : ra, b.replace(/\d/g, ''), rb + n]); } });
+    const src = pos - 1, srcRow = ws.getRow(src);
+    ws.spliceRows(pos, 0, ...Array.from({ length: n }, () => []));
+    wb.eachSheet(w => { const home = w === ws; w.eachRow({ includeEmpty: false }, row => row.eachCell({ includeEmpty: false }, c => {
+      const v = c.value; if (v && typeof v === 'object' && v.formula) c.value = { formula: shiftFormula(v.formula, home, ws.name, pos, n, tableStart) };
+    })); });
+    moved.forEach(([ca, ra, cb, rb]) => { try { ws.mergeCells(ca + ra + ':' + cb + rb); } catch (e) { } });
+    const proto = ws.getRow(src); // the last data row (unchanged position) is the pattern for the new rows
+    for (let k = 1; k <= n; k++) {
+      const row = ws.getRow(src + k); if (proto.height) row.height = proto.height;
+      proto.eachCell({ includeEmpty: true }, (pc, col) => {
+        const c = row.getCell(col); c.style = JSON.parse(JSON.stringify(pc.style || {}));
+        const v = pc.value;
+        if (v && typeof v === 'object' && v.formula) c.value = { formula: v.formula.replace(/(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\w(!])/g, (m, d1, cl, d2, r) => d2 ? m : d1 + cl + (+r === src ? src + k : +r)) };
+      });
+    }
+  }
+
   function wsTable(ws, def) {
     let header = -1, nameCol = -1;
     for (let r = 1; r <= 25 && header < 0; r++) for (let c = 1; c <= 6; c++) if (/^\s*school\s*$/i.test(cellText(ws, r, c))) { header = r; nameCol = c; break; }
@@ -255,7 +301,8 @@
   }
 
   function writeKpiSheet(ws, def, id, recs, mode, district) {
-    const t = wsTable(ws, def); if (!t) return `Could not find the school table in sheet "${ws.name}".`;
+    let t = wsTable(ws, def); if (!t) return `Could not find the school table in sheet "${ws.name}".`;
+    if (mode === 'district' && recs.length > t.end - t.start + 1) { growRows(ws, t.end + 1, recs.length - (t.end - t.start + 1), t.start); t = wsTable(ws, def); } // more schools than template rows
     const rows = []; for (let r = t.start; r <= t.end; r++) rows.push(r);
     const assigned = new Map(); const free = [];
     rows.forEach(r => { const nm = cellText(ws, r, t.nameCol); const rec = recs.find(x => P.sameSchool(nm, x.school)); if (rec && !assigned.has(rec.school)) assigned.set(rec.school, r); else free.push(r); });
@@ -272,6 +319,7 @@
     }
     writeKpiNotes(ws, id, recs, mode);
     repairSheet(ws, t, def, id);
+    if (mode === 'district') for (let r = t.end + 1; r <= t.end + 3; r++) for (let c = 1; c <= 12; c++) if (/^TOTAL Number of Schools/i.test(cellText(ws, r, c))) setVal(ws, r + 1, c, recs.length); // the % formula divides by it
     return lost.length ? `Sheet "${ws.name}": no room for ${lost.join(', ')} (add rows in the template).` : null;
   }
 
@@ -296,20 +344,25 @@
 
   function writeKpiNotes(ws, id, recs, mode) {
     const LBL = [['charac', /^CHARACTERIZATION/i], ['issues', /^Issues/i], ['facilitating', /^Facilitating/i], ['highlights', /^Highlights/i]];
-    const maxR = Math.min(ws.rowCount, 400);
-    for (let r = 1; r <= maxR; r++) {
+    for (let r = 1; r <= Math.min(ws.rowCount, 600); r++) {
+      const maxR = Math.min(ws.rowCount, 600);
       const a = cellText(ws, r, 1); const hit = LBL.find(([, re]) => re.test(a)); if (!hit) continue;
       let hindC = 0, actC = 0; for (let c = 2; c <= 20; c++) { const v = cellText(ws, r, c); if (/^Hindering/i.test(v)) hindC = c; if (/^Actions/i.test(v)) actC = c; }
       // district style: following rows carry school names in column A
       const named = []; let k = r + 1;
-      for (; k < r + 18 && k <= maxR; k++) { const v = cellText(ws, k, 1); if (!v || /^Note/i.test(v) || LBL.some(([, re]) => re.test(v))) break; if (P.ROSTER.some(s => P.sameSchool(v, s.name))) named.push(k); else break; }
+      for (; k < r + 18 && k <= maxR; k++) { const v = cellText(ws, k, 1); if (!v || /^Note/i.test(v) || LBL.some(([, re]) => re.test(v))) break; if (P.ROSTER.some(s => P.sameSchool(v, s.name)) || recs.some(x => P.sameSchool(v, x.school))) named.push(k); else break; }
       const fieldsFor = rec => { const nt = (rec.notes && rec.notes[id]) || {}; return nt; };
       if (named.length && mode === 'district') {
-        named.forEach(row => {
-          const rec = recs.find(x => P.sameSchool(cellText(ws, row, 1), x.school)); if (!rec) return; const nt = fieldsFor(rec);
-          if (hit[0] === 'issues') { if (nt.issues) setVal(ws, row, 1, rec.school + ' – ' + nt.issues); if (hindC && nt.hindering) setVal(ws, row, hindC, nt.hindering); if (actC && nt.actions) setVal(ws, row, actC, nt.actions); }
-          else if (nt[hit[0]]) setVal(ws, row, 1, rec.school + ' – ' + nt[hit[0]]);
+        // the template lists one district's schools here: rewrite the list with THIS district's schools (rows added when needed)
+        if (recs.length > named.length) { const add = recs.length - named.length; growRows(ws, named[named.length - 1] + 1, add, named[0]); for (let i = 1; i <= add; i++) named.push(named[named.length - 1] + 1); }
+        named.forEach((row, i) => {
+          const rec = recs[i];
+          if (!rec) { setVal(ws, row, 1, null); if (hit[0] === 'issues') { if (hindC) setVal(ws, row, hindC, null); if (actC) setVal(ws, row, actC, null); } return; }
+          const nt = fieldsFor(rec), main = hit[0] === 'issues' ? nt.issues : nt[hit[0]];
+          setVal(ws, row, 1, rec.school + (main ? ' – ' + main : ''));
+          if (hit[0] === 'issues') { if (hindC) setVal(ws, row, hindC, nt.hindering || null); if (actC) setVal(ws, row, actC, nt.actions || null); }
         });
+        r = named[named.length - 1];
       } else if (recs.length === 1) {
         const nt = fieldsFor(recs[0]); const row = named.length ? named[0] : r + 1;
         named.forEach(x => setVal(ws, x, 1, null));

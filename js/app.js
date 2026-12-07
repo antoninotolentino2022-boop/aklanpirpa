@@ -519,7 +519,7 @@
       await need('xlsx'); const log = [];
       for (const f of Array.from(e.target.files)) {
         try {
-          const res = P.importWorkbook(new Uint8Array(await f.arrayBuffer()), { profileId: S.quarter });
+          const res = P.importWorkbook(new Uint8Array(await f.arrayBuffer()), { profileId: S.quarter, roster: Store.roster().filter(x => x.district === d) });
           let names = Object.keys(res.schools);
           if (res.detected.schoolName) { const s = Store.roster().find(x => P.sameSchool(x.name, res.detected.schoolName) || P.sameSchool(x.full, res.detected.schoolName)); if (s) { const one = P.importWorkbook(new Uint8Array(await f.arrayBuffer()), { profileId: S.quarter, school: s }); res.schools = { [s.name]: one.schools[s.name] }; names = [s.name]; } }
           for (const nm of names) { const s = Store.roster().find(x => x.name === nm && x.district === d); if (!s) continue; const got = res.schools[nm]; const rec = (S.list.find(r => r.schoolId === s.id)) || P.blankRecord(s, S.quarter); Object.assign(rec.kpi, got.kpi); Object.assign(rec.notes, got.notes); Object.entries(got.sections || {}).forEach(([k, v]) => rec.sections[k] = v); Object.entries(got.people || {}).forEach(([k, v]) => { if (v) rec.people[k] = v; }); rec.source = 'imported by district: ' + f.name; if (rec.status === 'draft') rec.status = 'submitted'; await Store.saveRecord(rec); log.push(`✓ ${f.name} → ${s.name}`); }

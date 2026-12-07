@@ -42,7 +42,9 @@
   /* ---------- Name matching: the templates spell schools differently (CAMANCI/CAMANSI, ES/ELEMENTARY SCHOOL) ---------- */
   function norm(s) {
     return String(s || '').toUpperCase()
-      .replace(/ELEMENTARY SCHOOL/g, 'ES').replace(/INTEGRATED SCHOOL/g, 'IS').replace(/NATIONAL HIGH SCHOOL/g, 'NHS')
+      .replace(/CENTRAL ELEMENTARY SCHOOL/g, 'CES').replace(/ELEM(ENTARY|\.)? SCHOOL/g, 'ES').replace(/INTEGRATED FARM SCHOOL/g, 'IFS').replace(/INTEGRATED SCHOOL/g, 'IS')
+      .replace(/NATIONAL COMPREHENSIVE HIGH SCHOOL/g, 'NCHS').replace(/NATIONAL HIGH SCHOOL/g, 'NHS').replace(/NATIONAL SCHOOL/g, 'NS').replace(/PRIMARY SCHOOL/g, 'PS')
+      .replace(/CENTRAL SCHOOL/g, 'CS').replace(/MEMORIAL SCHOOL/g, 'MS').replace(/VOCATIONAL SCHOOL/g, 'VS')
       .replace(/CAMANSI/g, 'CAMANCI').replace(/[^A-Z0-9]/g, '');
   }
   function sameSchool(a, b) { const x = norm(a), y = norm(b); return !!x && !!y && (x === y || (x.length > 4 && y.length > 4 && (x.startsWith(y) || y.startsWith(x)))); }
