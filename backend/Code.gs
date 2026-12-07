@@ -122,7 +122,7 @@ function photoFolder_(schoolId, quarter) {
 }
 
 const ACTIONS = {
-  publicRoster() { return { roster: roster_(), districts: Array.from(new Set(roster_().map(r => r.district))) }; },
+  publicRoster() { const r = roster_(), d = new Set(r.map(x => x.district)); users_().forEach(u => { if (u.active && u.role === 'district' && u.scope) d.add(u.scope); }); return { roster: r, districts: Array.from(d) }; }, // districts with an account show at sign-in even before their schools are added
   login(req) {
     const id = String(req.id || '').trim().toUpperCase(), pin = String(req.pin || '').trim();
     const cache = CacheService.getScriptCache(), ck = 'tries:' + id, tries = +(cache.get(ck) || 0);
