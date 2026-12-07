@@ -20,7 +20,11 @@
   /* ---------- downloads: claude.ai capability when hosted there, plain download elsewhere ---------- */
   let dl = null;
   if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { dl = d; }).catch(() => { });
+  /* the file's real type, so phones (Android especially) save .pptx/.docx/.xlsx as themselves and not as .zip */
+  const MIME = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pdf: 'application/pdf', zip: 'application/zip', json: 'application/json' };
   async function saveBlob(name, blob) {
+    const type = MIME[(name.split('.').pop() || '').toLowerCase()];
+    if (type && blob.type !== type) blob = new Blob([blob], { type });
     if (dl) { try { await dl.save({ filename: name, data: blob }); toast('Saved ' + name); return; } catch (e) { if (e && e.code === 'declined') return; if (e && !['unavailable', 'not_granted', 'capability_disabled', 'capability_removed', 'host_unavailable'].includes(e.code)) { toast('Could not save: ' + (e.message || e.code), true); return; } } }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); toast('Downloaded ' + name);
   }
