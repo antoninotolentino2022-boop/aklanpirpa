@@ -87,6 +87,7 @@ function verify_(token) {
   if (sig !== Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, props_().getProperty('SECRET')))) throw new Error('Session is not valid. Please sign in again.');
   const p = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(body)).getDataAsString());
   if (Date.now() > p.exp) throw new Error('Session expired. Please sign in again.');
+  if (p.role === 'school' && !roster_().some(x => x.id === String(p.schoolId))) throw new Error('Your School ID was updated. Please sign out and sign in again with your new School ID.');
   return p;
 }
 function roster_() {
@@ -112,7 +113,7 @@ const log_ = (who, action, detail) => { try { sheet_('Log').appendRow([new Date(
 
 /* ---------------------------------------------------------------- records */
 const findRow_ = key => { const f = sheet_('Records').getRange('A:A').createTextFinder(key).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
-const readRow_ = row => JSON.parse(sheet_('Records').getRange(row, 1, 1, 7 + PARTS).getValues()[0].slice(7).join(''));
+const readRow_ = row => { const v = sheet_('Records').getRange(row, 1, 1, 7 + PARTS).getValues()[0]; const o = JSON.parse(v.slice(7).join('')); if (v[1] !== '' && o && typeof o === 'object') o.schoolId = String(v[1]); return o; };
 
 function photoFolder_(schoolId, quarter) {
   const sub = (p, n) => { const it = p.getFoldersByName(n); return it.hasNext() ? it.next() : p.createFolder(n); };
@@ -168,7 +169,7 @@ const ACTIONS = {
     if (!want.length) return { records: [] };
     const a = want[0], b = want[want.length - 1]; // rows of one quarter sit together, so one block read is enough
     const block = sh.getRange(a + 2, 8, b - a + 1, PARTS).getValues(); const out = [];
-    want.forEach(i => { try { out.push(JSON.parse(block[i - a].join(''))); } catch (e) { } });
+    want.forEach(i => { try { const o = JSON.parse(block[i - a].join('')); o.schoolId = String(meta[i][1]); out.push(o); } catch (e) { } });
     return { records: out };
   },
   deleteRecord(req, who) {
@@ -247,6 +248,9 @@ function fixSchoolId() {
   const rep = (name, col) => { const sh = sheet_(name); const v = sh.getRange(2, col, Math.max(sh.getLastRow() - 1, 1), 1).getValues(); let k = 0; v.forEach((r, i) => { if (String(r[0]) === o) { sh.getRange(i + 2, col).setValue(n); k++; } }); return k; };
   const a = rep('Roster', 1), b = rep('Users', 3), c = rep('Records', 2);
   const sh = sheet_('Records'); const keys = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues(); keys.forEach((r, i) => { if (String(r[0]).startsWith(o + '|')) sh.getRange(i + 2, 1).setValue(n + String(r[0]).slice(o.length)); });
+  const all = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 7 + PARTS).getValues(); let d = 0;
+  all.forEach((v, i) => { if (String(v[1]) !== n) return; try { const rec = JSON.parse(v.slice(7).join('')); if (String(rec.schoolId) === n) return; rec.schoolId = n; const t = JSON.stringify(rec); const parts = []; for (let k = 0; k < PARTS; k++) parts.push(t.slice(k * PART_SIZE, (k + 1) * PART_SIZE)); sh.getRange(i + 2, 8, 1, PARTS).setValues([parts]); d++; } catch (e) { } });
+  Logger.log('Record contents updated: ' + d);
   Logger.log('Roster ' + a + ', accounts ' + b + ', records ' + c + ' changed from ' + o + ' to ' + n);
 }
 
