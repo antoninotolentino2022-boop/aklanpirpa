@@ -130,9 +130,20 @@ ul.pick{list-style:none;padding:0;margin:0 0 8px;display:grid;gap:4px}ul.pick .c
 .mono{width:84px;height:84px;border-radius:50%;background:var(--band);color:#fff;display:grid;place-items:center;font-size:30px;font-weight:800;border:4px solid var(--gold);flex:none}
 .avatar{width:84px;height:84px;border-radius:50%;object-fit:cover;border:4px solid var(--gold);flex:none}
 .about p{font-size:17px;max-width:68ch}
-.donate{display:flex;gap:20px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:12px;padding:16px 18px;margin:12px 0}
-.donate-qr img{width:150px;height:auto;border-radius:10px;border:1px solid var(--line);display:block}
-.donate-info{flex:1;min-width:220px}.donate-info p{margin:4px 0;font-size:16px;max-width:52ch}.donate-info .gcash{font-size:17px}.mono-num{font-variant-numeric:tabular-nums;font-weight:800;letter-spacing:1px;color:var(--blue)}
+.donate{position:relative;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:28px 20px 24px;margin:18px 0;box-shadow:0 6px 24px light-dark(rgba(31,60,136,.10),rgba(0,0,0,.35))}
+.donate-heart{width:88px;height:88px;margin:0 auto 6px;display:block;color:var(--red);animation:beat 1.6s ease-in-out infinite}
+@keyframes beat{0%,100%{transform:scale(1)}12%{transform:scale(1.12)}24%{transform:scale(1)}36%{transform:scale(1.08)}48%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.donate-heart{animation:none}}
+.donate-thanks{font-size:clamp(30px,6vw,42px);font-weight:800;margin:4px 0 6px;color:var(--ink)}
+.donate-msg{font-size:18px;max-width:46ch;margin:0 auto 18px;color:var(--ink)}
+.donate-row{display:flex;gap:22px;align-items:center;justify-content:center;flex-wrap:wrap}
+.donate-qr{width:200px;max-width:70vw;height:auto;border-radius:14px;border:1px solid var(--line);display:block}
+.donate-pay{text-align:left;min-width:220px}.donate-pay small{display:block;color:var(--muted);font-weight:700;letter-spacing:1px;text-transform:uppercase}
+.gcash-num{display:block;font-size:clamp(28px,6vw,36px);font-weight:800;letter-spacing:1px;font-variant-numeric:tabular-nums;color:var(--blue);margin:2px 0 10px}
+.donate-pay p{margin:10px 0 0;color:var(--muted);font-size:15px;max-width:30ch}
+.donate-sign{margin:18px 0 0;font-weight:700;color:var(--red)}
+.mono-num{font-variant-numeric:tabular-nums;font-weight:800;letter-spacing:1px;color:var(--blue)}
+.foot .heart{color:var(--red)}
 td.pin{font-size:20px;font-weight:800;letter-spacing:3px;font-variant-numeric:tabular-nums;color:var(--blue)}
 .foot{display:flex;gap:6px 18px;justify-content:center;flex-wrap:wrap;margin-bottom:8px}.foot a{color:var(--muted)}
 .step{position:relative}
@@ -161,7 +172,7 @@ ul.plain li{margin:6px 0}
   <button id="hdr-out" type="button" hidden>Sign out</button>
 </header>
 <main id="main"><p>Loading the PIRPA system…</p></main>
-<footer><nav class="foot"><a href="#">Home</a><a href="#help">Help</a><a href="#support">Support</a><a href="#credits">Credits</a><a href="#about">About the designer</a></nav>
+<footer><nav class="foot"><a href="#">Home</a><a href="#help">Help</a><a href="#support"><span class="heart" aria-hidden="true">♥</span> Support this app</a><a href="#credits">Credits</a><a href="#about">About the designer</a></nav>
 <p>Designed and developed by: Mr. Antoniño F. Tolentino, Head Teacher I, Camanci Sur Elementary School</p></footer>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="busy" class="overlay" hidden><div><i class="spin"></i><span>Working…</span></div></div>
