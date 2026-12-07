@@ -80,7 +80,7 @@
 
   /* ================================================================ LOGIN */
   async function viewLogin() {
-    stopPoll(); const r = Store.mode === 'demo' ? Store.roster() : await Store.loadPublicRoster(); const districts = Array.from(new Set(r.map(x => x.district)));
+    stopPoll(); const r = Store.mode === 'demo' ? Store.roster() : await Store.loadPublicRoster(); const districts = Array.from(new Set(r.map(x => x.district).concat(Store.districts())));
     $('#main').innerHTML = `
     <section class="login">
       <div class="login-card">

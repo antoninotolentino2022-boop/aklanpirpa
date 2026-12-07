@@ -58,7 +58,8 @@
     pending: () => get('pirpa:outbox', []).length,
     onChange: f => listeners.push(f),
     roster,
-    async loadPublicRoster() { if (!URL_) return roster(); try { const j = await api('publicRoster', {}); put('pirpa:roster', j.roster); } catch (e) { } return roster(); },
+    districts: () => get('pirpa:districts', []),
+    async loadPublicRoster() { if (!URL_) return roster(); try { const j = await api('publicRoster', {}); put('pirpa:roster', j.roster); put('pirpa:districts', j.districts || []); } catch (e) { } return roster(); },
     async login(o) {
       if (URL_) {
         try { const j = await api('login', o); session = j.session; if (j.roster) put('pirpa:roster', j.roster); put('pirpa:session', session); return session; }
