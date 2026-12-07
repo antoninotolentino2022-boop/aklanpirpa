@@ -44,7 +44,7 @@ window.PIRPA_CONFIG = {
       { who: 'Forgotten PIN', name: 'Your district', detail: 'The PSDS or District PIRPA Coordinator can reset it from Accounts.' }
     ],
     donate: {
-      message: 'If you like this app, you may support future endeavors by donating with love.',
+      message: 'If you find this app helpful, please support the creation of more apps like this.',
       gcash: '0906 023 8448',
       qr: 'img/gcash_qr.jpg'
     }

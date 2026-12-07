@@ -719,8 +719,12 @@
     if ($('#dl-tpl')) $('#dl-tpl').onclick = () => busy('Preparing…', async () => saveBlob(`Official_PIRPA_Template_${qtag(S.quarter)}.xlsx`, new Blob([await getTemplate(S.quarter)])));
   }
   function viewSupport() {
+    setTimeout(() => { const b = document.getElementById('copy-gcash'); if (b) b.onclick = async () => { const n = ((CFG().support || {}).donate || {}).gcash || ''; try { await navigator.clipboard.writeText(n.replace(/\s+/g, '')); toast('GCash number copied: ' + n); } catch (e) { toast('GCash: ' + n); } }; }, 0);
     const sup = CFG().support || {}; const c = sup.contacts || []; const don = sup.donate;
-    const donateHtml = don ? `<h2>Support this project</h2><div class="donate"><div class="donate-qr"><img src="${esc(don.qr)}" alt="GCash QR"></div><div class="donate-info"><p>${esc(don.message)}</p><p class="gcash"><b>GCash:</b> <span class="mono-num">${esc(don.gcash)}</span></p></div></div>` : '';
+    const heart = '<svg class="donate-heart" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+    const donateHtml = don ? `<div class="donate" id="donate">${heart}<p class="donate-thanks">${esc(don.thanks || 'Thank you!')}</p><p class="donate-msg">${esc(don.message)}</p>
+      <div class="donate-row"><img class="donate-qr" src="${esc(don.qr)}" alt="GCash QR code for ${esc(don.gcash)}"><div class="donate-pay"><small>GCash</small><b class="gcash-num">${esc(don.gcash)}</b><button class="btn" id="copy-gcash" type="button">Copy number</button><p>Scan the QR code or send to the number. Any amount is appreciated.</p></div></div>
+      <p class="donate-sign">Salamat! ♥</p></div>` : '';
     $('#main').innerHTML = `<section class="info"><h1>Support</h1>
       <div class="cards">${c.map(x => `<div class="card"><small>${esc(x.who)}</small><b>${esc(x.name)}</b><span>${esc(x.detail)}</span></div>`).join('')}</div>
       ${donateHtml}
