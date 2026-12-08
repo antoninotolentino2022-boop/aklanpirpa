@@ -287,3 +287,62 @@ function installMonthlyCleanup() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'archiveOldQuarters').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('archiveOldQuarters').timeBased().onMonthDay(1).atHour(2).create();
 }
+
+/* ---------------------------------------------------------------- sign-in sheets
+   makeSignInSheets() → one PDF per district in Drive: /PIRPA One-Encode Files/Sign-in sheets (private)/
+   Page 1: the district's own sign-ins and a list of its schools. Then cut-apart slips, one per school account.
+   Only PINs from "Initial PINs" that still match an active account are printed; anything else says "ask for a reset". */
+function makeSignInSheets() {
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const users = users_().filter(u => u.active && (u.role === 'school' || u.role === 'district'));
+  const pins = sheet_('Initial PINs').getDataRange().getValues().slice(1);
+  const valid = {}; // user id → PIN that matches its stored hash
+  pins.forEach(p => { const pin = String(p[3]).trim(); if (!/^\d{6}$/.test(pin)) return; const h = hash_(pin);
+    users.forEach(u => { if (u.role === String(p[0]) && u.scope === String(p[1]).toUpperCase() && u.hash === h) valid[u.id] = pin; }); });
+  const roster = roster_(), districts = Array.from(new Set(roster.map(r => r.district))).sort();
+  const sub = (p, n) => { const it = p.getFoldersByName(n); return it.hasNext() ? it.next() : p.createFolder(n); };
+  const folder = sub(DriveApp.getFolderById(props_().getProperty('FOLDER')), 'Sign-in sheets (private)');
+  const APP = 'tinyurl.com/aklanpirpa', stamp = Utilities.formatDate(new Date(), 'Asia/Manila', 'MMMM d, yyyy');
+  const pinCell = u => valid[u.id] ? '<b class="pin">' + valid[u.id] + '</b>' : '<span class="miss">ask for a PIN reset</span>';
+  const css = `<style>
+    body{font-family:Arial,sans-serif;font-size:11pt;color:#1d2b3a;margin:0}
+    h1{font-size:20pt;margin:0 0 2pt;color:#0b4f8a} .sub{color:#555;margin:0 0 10pt}
+    .warn{border:2px solid #c0392b;color:#c0392b;padding:6pt 8pt;font-weight:bold;margin:0 0 12pt}
+    h2{font-size:13pt;color:#0b4f8a;margin:14pt 0 4pt}
+    table.list{border-collapse:collapse;width:100%} table.list td,table.list th{border:1px solid #b8c4d0;padding:4pt 6pt;text-align:left;font-size:10.5pt}
+    table.list th{background:#e8f0f8} .pin{font-family:'Courier New',monospace;font-size:12pt;letter-spacing:1pt}
+    .miss{color:#c0392b;font-style:italic;font-size:9.5pt}
+    table.slips{border-collapse:separate;border-spacing:8pt;width:100%} table.slips td{width:50%;vertical-align:top;border:1.5px dashed #7a8a9a;padding:8pt 10pt;page-break-inside:avoid}
+    .s-app{color:#0b4f8a;font-weight:bold;font-size:12pt} .s-school{font-weight:bold;font-size:12pt;margin:4pt 0 1pt} .s-small{font-size:9pt;color:#555}
+    .s-row{margin:5pt 0 0;font-size:11pt} .s-row .pin{font-size:15pt}
+    .s-steps{font-size:8.5pt;color:#333;margin:6pt 0 0;padding-left:14pt}
+    .brk{page-break-before:always}
+  </style>`;
+  const made = [];
+  districts.forEach(d => {
+    const schools = roster.filter(r => r.district === d);
+    const dUsers = users.filter(u => u.role === 'district' && u.scope === d);
+    const sUsers = schools.map(s => ({ s, list: users.filter(u => u.role === 'school' && u.scope === s.id) }));
+    const slips = [];
+    sUsers.forEach(({ s, list }) => list.forEach(u => slips.push(`<div class="s-app">PIRPA One-Encode · ${APP}</div>
+      <div class="s-school">${esc(s.full || s.name)}</div><div class="s-small">District of ${esc(d)} · ${esc(u.name)}</div>
+      <div class="s-row">District: <b>${esc(d)}</b></div><div class="s-row">Sign-in ID (School ID): <b class="pin">${esc(s.id)}</b></div>
+      <div class="s-row">PIN: ${pinCell(u)}</div>
+      <ol class="s-steps"><li>Open ${APP}</li><li>Choose your district, type your School ID and PIN</li><li>After signing in, tap <b>Accounts</b> › <b>Change my PIN</b></li><li>Keep this slip private. Forgot the PIN? Ask your PSDS.</li></ol>`)));
+    let grid = ''; for (let i = 0; i < slips.length; i += 2) grid += '<tr><td>' + slips[i] + '</td><td>' + (slips[i + 1] || '') + '</td></tr>';
+    const html = `<html><head><meta charset="utf-8">${css}</head><body>
+      <h1>PIRPA One-Encode · District of ${esc(d)}</h1><p class="sub">Sign-in credentials · prepared ${stamp} · ${APP}</p>
+      <div class="warn">CONFIDENTIAL. Give each slip only to its school. Ask everyone to change their PIN after the first sign-in.</div>
+      <h2>District sign-in</h2><table class="list"><tr><th>Name</th><th>Position</th><th>Sign-in ID</th><th>PIN</th></tr>
+      ${dUsers.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.position)}</td><td><b>${esc(d)}</b></td><td>${pinCell(u)}</td></tr>`).join('') || '<tr><td colspan="4" class="miss">No district account yet.</td></tr>'}</table>
+      <h2>Schools (${schools.length})</h2><table class="list"><tr><th>#</th><th>School ID</th><th>School</th><th>Account</th><th>PIN</th></tr>
+      ${sUsers.map(({ s, list }, i) => (list.length ? list : [null]).map((u, j) => `<tr><td>${j ? '' : i + 1}</td><td>${esc(s.id)}</td><td>${esc(s.full || s.name)}</td><td>${u ? esc(u.name) : '<span class="miss">no account</span>'}</td><td>${u ? pinCell(u) : ''}</td></tr>`).join('')).join('')}</table>
+      <div class="brk"></div><h2>Slips to cut and hand out</h2><table class="slips">${grid}</table></body></html>`;
+    const name = 'PIRPA sign-in – ' + d + '.pdf';
+    const old = folder.getFilesByName(name); while (old.hasNext()) old.next().setTrashed(true);
+    folder.createFile(Utilities.newBlob(html, 'text/html', 'x.html').getAs('application/pdf').setName(name));
+    const n = sUsers.reduce((a, x) => a + x.list.length, 0), ok = sUsers.reduce((a, x) => a + x.list.filter(u => valid[u.id]).length, 0);
+    made.push(d + ': ' + schools.length + ' schools, ' + ok + '/' + n + ' school PINs, ' + dUsers.filter(u => valid[u.id]).length + '/' + dUsers.length + ' district PINs');
+  });
+  Logger.log('Folder: ' + folder.getUrl() + '\n' + made.join('\n'));
+}
