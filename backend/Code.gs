@@ -48,9 +48,15 @@ function setup() {
   Array.from(new Set(roster_().map(r => r.district))).forEach(d => { if (!users_().some(x => x.role === 'district' && x.scope === d)) pinNote_(newUser_('district', d, 'District of ' + d, 'Public Schools District Supervisor')); });
   SpreadsheetApp.flush();
 }
-function createSchoolAccounts() {
-  roster_().forEach(s => { if (!users_().some(x => x.role === 'school' && x.scope === s.id)) pinNote_(newUser_('school', s.id, 'School Head – ' + s.name, 'School Head')); });
-  Array.from(new Set(roster_().map(r => r.district))).forEach(d => { if (!users_().some(x => x.role === 'district' && x.scope === d)) pinNote_(newUser_('district', d, 'District of ' + d, 'Public Schools District Supervisor')); });
+function createSchoolAccounts() { // one School Head account per roster school and one account per district, only where none exists yet; written in one batch
+  const have = new Set(users_().map(x => x.role + '|' + String(x.scope).toUpperCase())), rows = [], pins = [], when = new Date();
+  const add = (role, scope, name, position) => { scope = String(scope).toUpperCase(); if (have.has(role + '|' + scope)) return; have.add(role + '|' + scope); const pin = pin_();
+    rows.push(['U' + Utilities.getUuid().slice(0, 8), role, scope, name, position, hash_(pin), true, when, '']); pins.push([role, scope, name, pin]); };
+  const roster = roster_();
+  roster.forEach(s => add('school', s.id, 'School Head – ' + s.name, 'School Head'));
+  Array.from(new Set(roster.map(r => r.district))).forEach(d => add('district', d, 'District of ' + d, 'Public Schools District Supervisor'));
+  if (rows.length) { const u = sheet_('Users'); u.getRange(u.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows); const p = sheet_('Initial PINs'); p.getRange(p.getLastRow() + 1, 1, pins.length, 4).setValues(pins); }
+  Logger.log('Created ' + rows.length + ' accounts (' + rows.filter(r => r[1] === 'school').length + ' school, ' + rows.filter(r => r[1] === 'district').length + ' district). PINs are in the "Initial PINs" sheet.');
 }
 function pinNote_(u) { sheet_('Initial PINs').appendRow([u.role, u.scope, u.name, u.pin]); }
 /* Run this ONCE from the Apps Script editor (select it in the function dropdown ▸ Run) to create a
@@ -174,7 +180,7 @@ const ACTIONS = {
   },
   deleteRecord(req, who) {
     if (!canWrite_(who, req.schoolId) && who.role !== 'division') throw new Error('Not allowed.');
-    const row = findRow_(req.schoolId + '|' + req.quarter); if (row) { if (readRow_(row).status === 'validated' && who.role !== 'division') throw new Error('Validated records can only be removed by the division.'); sheet_('Records').deleteRow(row); log_(who, 'delete', req.schoolId + ' ' + req.quarter); }
+    const row = findRow_(req.schoolId + '|' + req.quarter); if (row) { if (readRow_(row).status === 'validated' && who.role !== 'division' && who.role !== 'super') throw new Error('Validated records can only be removed by the division.'); sheet_('Records').deleteRow(row); log_(who, 'delete', req.schoolId + ' ' + req.quarter); }
     return {};
   },
   uploadFile(req, who) {
@@ -226,7 +232,7 @@ const ACTIONS = {
     sheet_('Users').getRange(u.row, 6).setValue(hash_(String(req.newPin))); return {};
   },
   importRoster(req, who) {
-    if (who.role !== 'division') throw new Error('Only the division can import the roster.');
+    if (who.role !== 'division' && who.role !== 'super') throw new Error('Only the division can import the roster.');
     const sh = sheet_('Roster'); const cur = roster_(); const added = [], pins = [];
     req.rows.forEach(r => {
       const id = String(r.id).trim(); if (!id) return;
