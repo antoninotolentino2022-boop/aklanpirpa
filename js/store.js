@@ -27,7 +27,8 @@
       // keepalive lets this request finish even if the tab is closed or navigated away right
       // after it's sent (e.g. the save fired from beforeunload) — without it the browser can
       // simply drop the in-flight request, so a last-second edit never reaches the server.
-      const res = await fetch(URL_, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', signal: ctl.signal, keepalive: true });
+      // browsers refuse keepalive requests over 64 KB (photos, logos, long records), so only small saves use it
+      const res = await fetch(URL_, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', signal: ctl.signal, keepalive: body.length < 60000 });
       const j = await res.json();
       if (!j.ok) throw Object.assign(new Error(j.error || 'Server error'), { server: true });
       online = true; emit({ online: true }); return j;
@@ -116,7 +117,10 @@
     /* ---- photos: separate record so lists stay light; any device can rebuild the deck ---- */
     async getPhotos(schoolId, quarter) {
       const lk = `pirpa:photos:${schoolId}:${quarter}`;
-      if (URL_) { try { const j = await api('getPhotos', { schoolId, quarter }); put(lk, j.photos); return j.photos; } catch (e) { if (e.server) throw e; } }
+      if (URL_) { try { const j = await api('getPhotos', { schoolId, quarter }); const local = get(lk, null);
+        // photos that never reached the server (e.g. a failed upload) stay on this device and are sent up again
+        if ((!j.photos || !j.photos.length) && local && local.length) { this.savePhotos({ schoolId, quarter }, local).catch(() => {}); return local; }
+        put(lk, j.photos); return j.photos; } catch (e) { if (e.server) throw e; } }
       return get(lk, null) || ((get(key(schoolId, 'PHOTOS:' + quarter), {}) || {}).photos) || [];
     },
     async savePhotos(rec, photos) {
