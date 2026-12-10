@@ -247,5 +247,5 @@
     return { blob: new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), log };
   }
 
-  g.PIRPA = Object.assign(g.PIRPA, { buildAccomplishment, _acc: { kraOf, schoolSummary } });
+  g.PIRPA = Object.assign(g.PIRPA, { buildAccomplishment, _acc: { kraOf, schoolSummary, KRAS: KRAS.map(k => k[0]) } });
 })(typeof window !== 'undefined' ? window : globalThis);

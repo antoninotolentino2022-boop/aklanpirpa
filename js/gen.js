@@ -173,7 +173,25 @@
     const has = id => prof.sections.some(([sid]) => sid === id);
     // Summary
     sectionSlide('Summary of Accomplishments');
-    { const s = contentSlide('Summary of Accomplishments', prof.label);
+    if (district && P._acc) { // same figures as the District Accomplishment Report (section B)
+      const A = P._acc, F = ['outTarget', 'outAcc', 'actTarget', 'actAcc', 'finTarget', 'finAcc'];
+      const per = recs.map(r => ({ r, ...A.schoolSummary(r, []) }));
+      const add = (a, v) => { F.forEach(f => a[f] += (v && v[f]) || 0); return a; };
+      const zero = () => ({ outTarget: 0, outAcc: 0, actTarget: 0, actAcc: 0, finTarget: 0, finAcc: 0 });
+      const byKra = A.KRAS.map((name, i) => ({ name, v: per.reduce((a, x) => add(a, x.by[i]), zero()) }));
+      const oth = per.reduce((a, x) => x.other.reduce(add, a), zero());
+      if (F.some(f => oth[f])) byKra.push({ name: 'Other KRAs/Programs', v: oth });
+      const tot = byKra.reduce((a, k) => add(a, k.v), zero());
+      const line = (label, v, bold) => [td(label, { bold: true }), numCell(v.outTarget), numCell(v.outAcc), numCell(v.actTarget), numCell(v.actAcc), td(peso(v.finTarget), { align: 'right', bold }), td(peso(v.finAcc), { align: 'right', bold }), td(pct(v.outAcc, v.outTarget), { align: 'center', bold }), td(pct(v.finAcc, v.finTarget), { align: 'center', bold })];
+      const head = (first) => [th(first), th('Outputs target'), th('Outputs acc.'), th('Activities target'), th('Activities acc.'), th('Financial target'), th('Financial acc.'), th('% phys.'), th('% fin.')];
+      const colW = [2.1, 0.8, 0.8, 0.85, 0.85, 1.2, 1.2, 0.75, 0.75];
+      { const s = contentSlide('Summary of Accomplishments by KRA', prof.label);
+        s.addTable([head('KRA / Program')].concat(byKra.map(k => line(k.name, k.v)), [line('TOTAL', tot, true)]), Object.assign({}, tableOpts, { x: 0.35, y: 0.8, w: 9.3, colW }));
+        s.addText(`${recs.filter(r => (r.sections.summary || []).length).length} schools · Physical: ${pct(tot.outAcc, tot.outTarget)} of outputs · ${pct(tot.actAcc, tot.actTarget)} of activities   |   Financial: ${pct(tot.finAcc, tot.finTarget)} utilized`, { x: 0.35, y: 4.55, w: 9.3, h: 0.3, fontFace: FONT, fontSize: 10, bold: true, color: BLUE }); }
+      { const s = contentSlide('Summary of Accomplishments per School', prof.label);
+        const rows = per.map(x => line(x.r.school, x.by.concat(x.other).reduce(add, zero())));
+        s.addTable([head('School')].concat(rows, [line('TOTAL', tot, true)]), Object.assign({}, tableOpts, { x: 0.35, y: 0.8, w: 9.3, colW, fontSize: rows.length > 12 ? 7.5 : 8.5 })); }
+    } else { const s = contentSlide('Summary of Accomplishments', prof.label);
       let rows;
       const head = [th(district ? 'School' : 'KRA / Program'), th('Outputs target'), th('Outputs acc.'), th('Activities target'), th('Activities acc.'), th('Financial target'), th('Financial acc.')];
       if (district) rows = recs.map(r => { const l = r.sections.summary || []; const sm = k => l.reduce((a, b) => a + n(b[k]), 0); return [td(r.school, { bold: true }), numCell(sm('outTarget')), numCell(sm('outAcc')), numCell(sm('actTarget')), numCell(sm('actAcc')), td(peso(sm('finTarget')), { align: 'right' }), td(peso(sm('finAcc')), { align: 'right' })]; });
