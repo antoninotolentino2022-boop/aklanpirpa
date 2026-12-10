@@ -106,7 +106,13 @@
       if (!URL_ || !online) return null;
       const b64 = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
       const j = await api('uploadFile', { schoolId: rec.schoolId, school: rec.school, district: rec.district, quarter: rec.quarter, name, mime: blob.type || 'application/octet-stream', data: b64 });
-      return j.url;
+      return j;
+    },
+    async getFile(schoolId, quarter, id) {
+      if (!URL_) return null;
+      const j = await api('getFile', { schoolId, quarter, id }); const bin = atob(j.data), u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return { name: j.name, blob: new Blob([u], { type: j.mime }) };
     },
     flushOutbox,
     async deleteRecord(schoolId, quarter) { LS.removeItem(key(schoolId, quarter)); if (URL_) { try { await api('deleteRecord', { schoolId, quarter }); } catch (e) { } } },
