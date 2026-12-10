@@ -224,7 +224,7 @@ const ACTIONS = {
   },
   resetPin(req, who) {
     const u = users_().find(y => y.id === req.id); if (!u || !canManage_(who, u)) throw new Error('You cannot reset this PIN.');
-    const pin = pin_(); sheet_('Users').getRange(u.row, 6).setValue(hash_(pin)); log_(who, 'pin-reset', u.name); return { pin };
+    const pin = pin_(); sheet_('Users').getRange(u.row, 6).setValue(hash_(pin)); CacheService.getScriptCache().remove('tries:' + u.scope); log_(who, 'pin-reset', u.name); return { pin };
   },
   changeOwnPin(req, who) {
     const u = users_().find(y => y.id === who.uid); if (!u || u.hash !== hash_(String(req.oldPin))) throw new Error('Current PIN is wrong.');
@@ -345,4 +345,46 @@ function makeSignInSheets() {
     made.push(d + ': ' + schools.length + ' schools, ' + ok + '/' + n + ' school PINs, ' + dUsers.filter(u => valid[u.id]).length + '/' + dUsers.length + ' district PINs');
   });
   Logger.log('Folder: ' + folder.getUrl() + '\n' + made.join('\n'));
+}
+
+/* Reset a PIN from the editor: set RESET_ID to a School ID or district name, then run resetOnePin.
+   Gives every active account with that sign-in ID a new PIN (see the log and the "Initial PINs" sheet) and lifts the 15-minute lockout. */
+const RESET_ID = '502570';
+function resetOnePin() {
+  const id = String(RESET_ID).trim().toUpperCase(), list = users_().filter(u => u.active && u.scope === id);
+  if (!list.length) throw new Error('No active account for ' + id);
+  const p = sheet_('Initial PINs');
+  list.forEach(u => { const pin = pin_(); sheet_('Users').getRange(u.row, 6).setValue(hash_(pin)); p.appendRow([u.role, u.scope, u.name, pin]); Logger.log(u.name + ' (' + u.scope + ') → new PIN ' + pin); });
+  CacheService.getScriptCache().remove('tries:' + id);
+}
+
+/* One-time fix, Dec 9 2026: Camanci Sur's Q4 Phil-IRI GST held only enrolment (no screening this quarter).
+   Clears "tested" and "at/below cut-off", the stray MOSY entries and the two characterizations built on them. */
+function fixCamanciSurPhilIri() {
+  const key = '114919|2026-Q4', row = findRow_(key); if (!row) throw new Error('No record ' + key);
+  const rec = readRow_(row);
+  ['philEng', 'philFil'].forEach(id => { const k = rec.kpi[id] || {};
+    Object.keys(k).forEach(f => { if (/\.(tested|gst)_/.test(f) || /_mosy$/.test(f)) k[f] = ''; });
+    if (rec.notes && rec.notes[id]) rec.notes[id].charac = ''; });
+  rec.updated = new Date().toISOString(); rec.updatedBy = 'Super Admin (Phil-IRI fix)';
+  const txt = JSON.stringify(rec), parts = []; for (let i = 0; i < PARTS; i++) parts.push(txt.slice(i * PART_SIZE, (i + 1) * PART_SIZE));
+  sheet_('Records').getRange(row, 1, 1, 7 + PARTS).setValues([[key, rec.schoolId, rec.district, rec.quarter, rec.status || '', rec.updated, rec.updatedBy].concat(parts)]);
+  Logger.log(JSON.stringify({ philEng: rec.kpi.philEng, philFil: rec.kpi.philFil, notes: [rec.notes.philEng, rec.notes.philFil] }));
+}
+
+/* One-time fix, Dec 10 2026: Camanci Sur's Q4 reasons for over-achievement (5 accomplished vs target 3 in every KRA). */
+function fixCamanciSurUnderOver() {
+  const key = '114919|2026-Q4', row = findRow_(key); if (!row) throw new Error('No record ' + key);
+  const rec = readRow_(row);
+  rec.sections.underOver = [{
+    physical: 'Over-achievement in all five KRAs: 5 outputs and 5 activities were delivered against a target of 3 each. The school took on additional activities as opportunities came during the quarter, such as the Schools Press Conference, the Stakeholders\' Appreciation Awards, Kinder assessment, Key Stage 2 literacy training, and partnerships with the OVP and AKELCO.',
+    operational: 'None. Funds were 100% obligated and liquidated.',
+    policy: 'None.',
+    mgmt: 'No',
+    reason: 'Targets were set conservatively at the start of the quarter. Strong teacher participation, active stakeholder support and early MOOE planning made the extra outputs possible within the same budget.'
+  }];
+  rec.updated = new Date().toISOString(); rec.updatedBy = 'Super Admin (reasons for over-achievement)';
+  const txt = JSON.stringify(rec), parts = []; for (let i = 0; i < PARTS; i++) parts.push(txt.slice(i * PART_SIZE, (i + 1) * PART_SIZE));
+  sheet_('Records').getRange(row, 1, 1, 7 + PARTS).setValues([[key, rec.schoolId, rec.district, rec.quarter, rec.status || '', rec.updated, rec.updatedBy].concat(parts)]);
+  Logger.log(JSON.stringify(rec.sections.underOver));
 }
