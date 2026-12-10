@@ -92,9 +92,12 @@
       others.forEach(o => { const re = schoolNamePatterns(o); if (re.test(v)) add('warn', t.where, `${t.label} mentions ${o.full}. Copied from another school's report?`, { label: `Replace with ${rec.schoolFull}`, apply: () => t.set(t.get().replace(schoolNamePatterns(o), rec.schoolFull)) }); });
       wrongQ.forEach(([w, k]) => { const re = new RegExp('\\b' + w + '\\s+quarter\\b|\\bquarter\\s+' + k + '\\b|\\bQ' + k + '\\b', 'gi');
         // a comparison with an earlier quarter ("from 3 in the 3rd Quarter", "vs Q3") is correct, not a copy
-        const real = (v.match(re) || []).length && Array.from(v.matchAll(new RegExp(re.source, 'gi'))).some(m => +k > myQ || !/(in|from|than|vs\.?|versus|compared with|compared to|since|during|last|previous)\s*(the\s+)?$/i.test(v.slice(Math.max(0, m.index - 28), m.index)));
+        // not a copy: a future schedule ("1st quarter 2027") or a report that belongs to that quarter ("3rd Quarter Liquidation Report")
+        const okAfter = m => { const a = v.slice(m.index + m[0].length, m.index + m[0].length + 30); const y = a.match(/^\s*(?:of\s+)?(?:CY\s*|FY\s*)?(20\d\d)/i); return (y && +y[1] > prof.year) || /^\s*(?:MOOE\s+)?(?:liquidation|report|MOVs?|accomplishment report)\b/i.test(a); };
+        const real = (v.match(re) || []).length && Array.from(v.matchAll(new RegExp(re.source, 'gi'))).some(m => !okAfter(m) && (+k > myQ || !/(in|from|than|vs\.?|versus|compared with|compared to|since|during|last|previous)\s*(the\s+)?$/i.test(v.slice(Math.max(0, m.index - 28), m.index))));
         if (real) add('warn', t.where, `${t.label} says "${v.match(re)[0]}" but this is the ${prof.ordinal} Quarter.`, { label: `Change to ${prof.ordinal} Quarter`, apply: () => t.set(t.get().replace(new RegExp('\\b' + w + '\\s+quarter\\b', 'gi'), prof.ordinal + ' Quarter').replace(new RegExp('\\bquarter\\s+' + k + '\\b', 'gi'), 'Quarter ' + myQ).replace(new RegExp('\\bQ' + k + '\\b', 'g'), 'Q' + myQ)) }); });
-      const yrs = (v.match(/\b20\d\d\b/g) || []).filter(y => +y < prof.year - 1 || +y > prof.year + 1);
+      // a year in a historical fact ("built in 2006", "since 2015") is not stale text
+      const yrs = Array.from(v.matchAll(/\b20\d\d\b/g)).filter(m => (+m[0] < prof.year - 1 || +m[0] > prof.year + 1) && !/(built|constructed|established|founded|opened|erected|renovated|repaired|donated|since|way back|dating back to)\s+(?:in\s+|on\s+|last\s+)?(?:[A-Za-z]+\s+)?$/i.test(v.slice(Math.max(0, m.index - 40), m.index))).map(m => m[0]);
       if (yrs.length && !/SY|school year|20\d\d\s*[-–]\s*20\d\d/i.test(v)) add('warn', t.where, `${t.label} mentions ${Array.from(new Set(yrs)).join(', ')}. Still correct for CY ${prof.year}?`);
     });
     /* 8. dates and conduct */
