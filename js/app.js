@@ -489,7 +489,14 @@
       <div class="outs">
         <button class="out" data-d="xlsx"><span class="ext xlsx">XLSX</span><b>District Consolidated Performance Indicators</b><small>Official template, one row per school</small></button>
         <button class="out" data-d="pptx"><span class="ext pptx">PPTX</span><b>District PIRPA/MEA Presentation</b><small>All schools rolled up, with graphs, photos and highlights picked by importance</small></button>
+        <button class="out" data-d="acc"><span class="ext xlsx">XLSX</span><b>District Accomplishment Report</b><small>Sections A–J, one row per school under each KRA, totals computed</small></button>
         <button class="out" data-d="zip"><span class="ext zip">ZIP</span><b>All school files</b><small>Every school's five files, in folders</small></button>
+      </div>
+      <div class="grid2 sign4">
+        <label>Accomplishment report: prepared by<input data-dp="accPrep" value="${esc(S.drec.people.accPrep || '')}" placeholder="e.g. District M&amp;E Coordinator's name" data-ok="1"></label>
+        <label>Position<input data-dp="accPrepPos" value="${esc(S.drec.people.accPrepPos || '')}" placeholder="District M&amp;E Coordinator" data-ok="1"></label>
+        <label>Noted by<input data-dp="accNoted" value="${esc(S.drec.people.accNoted || '')}" placeholder="PSDS name" data-ok="1"></label>
+        <label>Position<input data-dp="accNotedPos" value="${esc(S.drec.people.accNotedPos || '')}" placeholder="Public Schools District Supervisor" data-ok="1"></label>
       </div>
       <div class="grid2">
         <label>Prepared by (district)<input id="d-prep" value="${esc(localStorage.getItem('pirpa:dprep:' + d) || '')}" placeholder="PSDS name" data-ok="1"></label>
@@ -520,6 +527,7 @@
     $('#main').querySelectorAll('[data-d]').forEach(b => b.onclick = () => busy('Generating district file…', async () => {
       const all = applyPicks(rows.map(r => r.rec || P.blankRecord(r.s, S.quarter)), S.drec);
       const meta = { district: d, preparer: $('#d-prep').value, presenter: $('#d-pres').value };
+      if (b.dataset.d === 'acc') { await need('exceljs'); const r = await P.buildAccomplishment([{ district: d, schools: rows.map(x => x.s), recs: rows.filter(x => x.rec).map(x => x.rec), people: S.drec.people }], S.quarter); await saveBlob(`${d}_${qtag(S.quarter)}_District-PIRPA-Accomplishment-Report.xlsx`, r.blob); if (r.log.length) toast(r.log.join(' '), true); return; }
       if (b.dataset.d === 'xlsx') { await need('exceljs'); const r = await P.buildWorkbook(await getTemplate(S.quarter), all, S.quarter, 'district', meta); if (r.log.length) toast(r.log.join(' '), true); await saveBlob(`${d}_${qtag(S.quarter)}_District-PIRPA-Consolidated.xlsx`, new Blob([r.buffer])); }
       if (b.dataset.d === 'pptx') { await need('pptx'); const prev = P.PROFILES[S.quarter].compareWith ? await Store.listRecords({ quarter: P.PROFILES[S.quarter].compareWith, district: d }) : []; const photos = await districtPhotos(rows, S.quarter); const deck = await P.buildDeck(all, S.quarter, { mode: 'district', district: d, presenter: meta.presenter, assets: await getAssets(), prevRecs: prev.length ? prev : null, photos }); await saveBlob(`${d}_${qtag(S.quarter)}_District-PIRPA-MEA_Presentation.pptx`, await deck.write({ outputType: 'blob' })); }
       if (b.dataset.d === 'zip') { await need('zip', 'exceljs', 'pptx', 'docx'); const z = new window.JSZip(); for (const r of rows.filter(x => x.rec)) { const f = z.folder(r.s.name); const pf = await Store.getProfile(r.s.id), ph = await Store.getPhotos(r.s.id, S.quarter); for (const [k] of OUT) { const [nm, blob] = await makeFile(k, r.rec, P.PROFILES[S.quarter], { prev: null, photos: ph, logo: pf.logo || null, profile: pf }); f.file(nm, blob); } } await saveBlob(`${d}_${qtag(S.quarter)}_All-School-PIRPA-files.zip`, await z.generateAsync({ type: 'blob' })); }
@@ -602,6 +610,7 @@
       </tbody></table></div>
       <h2>Division outputs</h2>
       <div class="outs"><button class="out" id="alldata"><span class="ext xlsx">XLSX</span><b>All schools' indicators</b><small>One row per school, every KPI, for analysis</small></button>
+        <button class="out" id="accdiv"><span class="ext xlsx">XLSX</span><b>Division Accomplishment Report</b><small>Summary by district + each district's sections A–J, one row per school</small></button>
         <button class="out" id="backup"><span class="ext json">JSON</span><b>Backup of all records</b><small>Restore anywhere; protects against data loss</small></button></div>
       <h2>Quarter setup</h2>
       <p class="note">When the division releases a new quarter's template, test it here first. The system reads it by labels, so most changes (moved rows, renamed or reordered sheets, a new KPI sheet) work without code changes.</p>
@@ -609,6 +618,11 @@
       <details><summary>Quarter profiles in use</summary><div class="scroll"><table class="board"><thead><tr><th>Quarter</th><th>Assessment period</th><th>KPIs</th><th>Sections</th><th>Compares with</th></tr></thead><tbody>${Object.entries(P.PROFILES).map(([k, p]) => `<tr><td>${esc(p.label)}</td><td>${esc(p.period)}</td><td>${p.kpis.map(id => esc(P.KPIS[id].title)).join(', ')}</td><td>${p.sections.map(s => esc(P.SECTIONS[s[0]].title)).join(', ')}</td><td>${p.compareWith ? esc(P.PROFILES[p.compareWith].label) : '—'}</td></tr>`).join('')}</tbody></table></div></details>`;
     $('#main').querySelectorAll('[data-dist]').forEach(b => b.onclick = () => busy('Opening…', async () => { await loadDistrict(b.dataset.dist); viewDistrict(b.dataset.dist, true); }));
     $('#alldata').onclick = () => busy('Building…', async () => { await need('exceljs'); await saveBlob(`Aklan_${qtag(S.quarter)}_All-Schools-PIRPA-Indicators.xlsx`, await allDataXlsx(all)); });
+    $('#accdiv').onclick = () => busy('Building the division report…', async () => {
+      await need('exceljs'); const recs = await Store.listRecords({ quarter: S.quarter }); const ro = Store.roster();
+      const list = Array.from(new Set(ro.map(x => x.district))).sort().map(d => { const drec = recs.find(x => x.schoolId === 'D-' + d); return { district: d, schools: ro.filter(x => x.district === d), recs: recs.filter(x => x.district === d && !String(x.schoolId).startsWith('D-')), people: (drec && drec.people) || {} }; });
+      const r = await P.buildAccomplishment(list, S.quarter); await saveBlob(`Aklan_${qtag(S.quarter)}_Division-PIRPA-Accomplishment-Report.xlsx`, r.blob); if (r.log.length) toast(r.log.length + ' note(s): ' + r.log.slice(0, 4).join(' ') + (r.log.length > 4 ? ' …' : ''), true);
+    });
     $('#backup').onclick = () => saveBlob(`PIRPA_backup_${new Date().toISOString().slice(0, 10)}.json`, new Blob([JSON.stringify(Store.exportAll())], { type: 'application/json' }));
     $('#tfile').onchange = e => busy('Testing template…', async () => { await need('xlsx'); $('#tlog').innerHTML = testTemplate(new Uint8Array(await e.target.files[0].arrayBuffer()), e.target.files[0].name); });
     stopPoll(); S.poll = setInterval(async () => { if (document.hidden || !$('#live') || S.district) return; try { await viewDivision(); } catch (e) { } }, 45000);
