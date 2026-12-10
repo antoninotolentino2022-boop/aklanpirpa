@@ -184,12 +184,21 @@ const ACTIONS = {
     return {};
   },
   uploadFile(req, who) {
-    if (!canSee_(who, req.schoolId)) throw new Error('Not allowed.');
+    if (!canWrite_(who, req.schoolId)) throw new Error('Not allowed.');
     const sub = (p, n) => { const it = p.getFoldersByName(n); return it.hasNext() ? it.next() : p.createFolder(n); };
     const s = roster_().find(x => x.id === String(req.schoolId)) || { id: req.schoolId, name: '' };
     const folder = sub(sub(sub(DriveApp.getFolderById(props_().getProperty('FOLDER')), req.quarter), districtOf_(req.schoolId)), (s.id + ' ' + s.name).trim());
     const old = folder.getFilesByName(req.name); while (old.hasNext()) old.next().setTrashed(true);
-    return { url: folder.createFile(Utilities.newBlob(Utilities.base64Decode(req.data), req.mime, req.name)).getUrl() };
+    const f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(req.data), req.mime, req.name));
+    return { url: f.getUrl(), id: f.getId() };
+  },
+  getFile(req, who) { // a school's own uploaded file (presentation, report, M&E tool), only if its record points to it
+    if (!canSee_(who, req.schoolId)) throw new Error('Not allowed.');
+    const row = findRow_(req.schoolId + '|' + req.quarter), rec = row ? readRow_(row) : null;
+    const own = rec && rec.own ? Object.keys(rec.own).map(k => rec.own[k]).find(o => o && o.id === req.id) : null;
+    if (!own) throw new Error('File not found.');
+    const b = DriveApp.getFileById(req.id).getBlob();
+    return { name: own.name || b.getName(), mime: b.getContentType(), data: Utilities.base64Encode(b.getBytes()) };
   },
   /* ---------------- photos: kept in Drive, only file ids and captions in the sheet ---------------- */
   savePhotos(req, who) {
