@@ -65,13 +65,17 @@
     { const s = kp.stake || {}; if (n(s.amount) && !n(s.count)) add('error', 'kpi:stake', `Stakeholders: ₱${n(s.amount).toLocaleString()} in donations but 0 stakeholders.`); }
     { const m = kp.mooe || {}; if (m.liquidated !== '' && m.liquidated != null && ![0, 1].includes(n(m.liquidated))) add('error', 'kpi:mooe', 'MOOE liquidated must be 1 (yes) or 0 (no).'); }
     /* 6. summary of accomplishments */
+    // over-achievement needs a reason, not a reminder per cell: one reminder, gone once a reason is written
+    const explained = (rec.sections.underOver || []).some(u => ['physical', 'reason'].some(k => String(u[k] || '').trim().length > 10 && !/not yet determined|update once/i.test(u[k])));
+    const over = [];
     (rec.sections.summary || []).forEach((r, i) => {
       [['outTarget', 'outAcc', 'outputs'], ['actTarget', 'actAcc', 'activities'], ['finTarget', 'finAcc', 'financial']].forEach(([a, b, l]) => {
         if (n(r[b]) && !n(r[a])) add('error', 'sec:summary', `Summary row ${i + 1} (${r.kra || 'no KRA'}): ${l} accomplished but no target.`);
-        else if (n(r[b]) > n(r[a]) && n(r[a])) add('warn', 'sec:summary', `Summary row ${i + 1} (${r.kra || 'no KRA'}): ${l} accomplished (${r[b]}) is more than the target (${r[a]}). Explain under "Reasons for Under/Over-achievement".`);
+        else if (n(r[b]) > n(r[a]) && n(r[a])) over.push(`${r.kra || 'row ' + (i + 1)} (${l} ${r[b]} vs target ${r[a]})`);
       });
       if ((n(r.outTarget) || n(r.actTarget)) && !String(r.kra || '').trim()) add('error', 'sec:summary', `Summary row ${i + 1}: KRA / Program is blank.`);
     });
+    if (over.length && !explained) add('warn', 'sec:underOver', `Accomplished is more than the target in ${over.length === 1 ? over[0] : over.length + ' places: ' + over.join('; ')}. Explain it under "Reasons for Under/Over-achievement".`);
     if ((rec.sections.top3 || []).filter(x => x.target || x.actual).length > 3) add('error', 'sec:top3', 'Top Three Highlights has more than three rows.', { label: 'Keep the first three', apply: r => { r.sections.top3 = r.sections.top3.slice(0, 3); } });
 
     /* 7. copy-paste: other schools' names, wrong quarter words, wrong year */
