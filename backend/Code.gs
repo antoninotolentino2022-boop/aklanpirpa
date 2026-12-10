@@ -404,3 +404,22 @@ function fillLaguinbanuaTop3() {
   sheet_('Records').getRange(row, 1, 1, 7 + PARTS).setValues([[key, rec.schoolId, rec.district, rec.quarter, rec.status || '', rec.updated, rec.updatedBy].concat(parts)]);
   Logger.log(JSON.stringify(rec.sections.top3));
 }
+
+/* One-time fixes, Dec 10 2026 (old values are logged so they can be put back):
+   NIS: Grade 5 Phil-IRI tested capped at the 145 enrolled; Summary row 4 financial target set to what was accomplished.
+   Laguinbanua IS: PSDS trained removed (reported by the district). */
+function fixNisAndLaguinbanua() {
+  const save = (key, rec, by) => { const row = findRow_(key); rec.updated = new Date().toISOString(); rec.updatedBy = by;
+    const txt = JSON.stringify(rec), parts = []; for (let i = 0; i < PARTS; i++) parts.push(txt.slice(i * PART_SIZE, (i + 1) * PART_SIZE));
+    sheet_('Records').getRange(row, 1, 1, 7 + PARTS).setValues([[key, rec.schoolId, rec.district, rec.quarter, rec.status || '', rec.updated, rec.updatedBy].concat(parts)]); };
+  const nisKey = '500035|2026-Q4', nis = readRow_(findRow_(nisKey)), was = {};
+  ['philEng', 'philFil'].forEach(id => { const k = nis.kpi[id], e = Number(k['G5.enrol_bosy']), t = Number(k['G5.tested_bosy']);
+    if (e && t > e) { was[id + ' G5 tested'] = t; k['G5.tested_bosy'] = e; } });
+  const s4 = (nis.sections.summary || [])[3];
+  if (s4 && Number(s4.finAcc) && !Number(s4.finTarget)) { was['summary row 4 finTarget'] = s4.finTarget || ''; s4.finTarget = Number(s4.finAcc); }
+  save(nisKey, nis, 'Super Admin (data fixes)');
+  const lagKey = '502570|2026-Q4', lag = readRow_(findRow_(lagKey)), tr = lag.kpi.trained || {};
+  ['psds.m', 'psds.f'].forEach(f => { if (tr[f] !== '' && tr[f] != null && Number(tr[f])) { was['Laguinbanua trained ' + f] = tr[f]; tr[f] = ''; } });
+  save(lagKey, lag, 'Super Admin (data fixes)');
+  Logger.log('Old values: ' + JSON.stringify(was));
+}
