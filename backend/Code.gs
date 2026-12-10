@@ -388,3 +388,19 @@ function fixCamanciSurUnderOver() {
   sheet_('Records').getRange(row, 1, 1, 7 + PARTS).setValues([[key, rec.schoolId, rec.district, rec.quarter, rec.status || '', rec.updated, rec.updatedBy].concat(parts)]);
   Logger.log(JSON.stringify(rec.sections.underOver));
 }
+
+/* One-time fill, Dec 10 2026: Laguinbanua IS's Q4 Top Three Highlights, written from its own Q4 numbers (only if still blank). */
+function fillLaguinbanuaTop3() {
+  const key = '502570|2026-Q4', row = findRow_(key); if (!row) throw new Error('No record ' + key);
+  const rec = readRow_(row);
+  if ((rec.sections.top3 || []).some(r => String(r.target || '').trim() || String(r.actual || '').trim())) throw new Error('Top 3 already has entries; nothing changed.');
+  rec.sections.top3 = [
+    { target: 'Recognition of learners, teachers and the School Head in district and division competitions', actual: '127 awards earned: 75 by learners (50 district, 25 division), 50 by teachers and 2 by the School Head' },
+    { target: 'Active stakeholder participation and resource generation', actual: '21 stakeholders took part, with donations amounting to ₱120,673' },
+    { target: 'Learners reading at or near grade level (CRLA)', actual: '121 of 205 CRLA results (59%) are transitioning or reading at grade level; 24 of 40 Grade 2 learners (60%) read at grade level in Filipino' }
+  ];
+  rec.updated = new Date().toISOString(); rec.updatedBy = 'Super Admin (Top 3 Highlights)';
+  const txt = JSON.stringify(rec), parts = []; for (let i = 0; i < PARTS; i++) parts.push(txt.slice(i * PART_SIZE, (i + 1) * PART_SIZE));
+  sheet_('Records').getRange(row, 1, 1, 7 + PARTS).setValues([[key, rec.schoolId, rec.district, rec.quarter, rec.status || '', rec.updated, rec.updatedBy].concat(parts)]);
+  Logger.log(JSON.stringify(rec.sections.top3));
+}
