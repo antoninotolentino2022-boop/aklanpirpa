@@ -224,21 +224,25 @@
   }
 
   /* ---------- Completeness: drives the school checklist and the M&E tool's Evident / Not evident ---------- */
+  // parts a school may leave blank on purpose (no issues, nothing under/over-achieved, no catch-up needed)
+  const OPTIONAL_SECTIONS = ['issues', 'underOver', 'insights', 'catchup', 'good'];
+  const NONE_TEXT = 'None this quarter';
   function completeness(rec) {
     const p = PROFILES[rec.quarter] || PROFILES[CURRENT];
     const items = [];
     const has = o => o && Object.keys(o).some(k => o[k] !== '' && o[k] != null);
     p.kpis.forEach(id => items.push({ key: 'kpi:' + id, label: KPIS[id].title, done: has(rec.kpi[id]) }));
-    p.sections.forEach(([sid]) => items.push({ key: 'sec:' + sid, label: SECTIONS[sid].title, done: (rec.sections[sid] || []).some(r => has(r)) }));
-    items.push({ key: 'conduct', label: 'School PIRPA conduct details (date, venue, participants)', done: !!(rec.conduct.date && rec.conduct.participants) });
+    p.sections.forEach(([sid]) => items.push({ key: 'sec:' + sid, label: SECTIONS[sid].title, done: (rec.sections[sid] || []).some(r => has(r)), optional: OPTIONAL_SECTIONS.includes(sid) }));
+    items.push({ key: 'conduct', label: 'School PIRPA conduct details (date, venue, participants)', done: !!(rec.conduct.date && rec.conduct.participants), optional: true });
     items.push({ key: 'people', label: 'Signatories (School Head, PSDS)', done: !!(rec.people.head && rec.people.psds) });
-    const done = items.filter(i => i.done).length;
-    return { items, done, total: items.length, pct: Math.round(100 * done / items.length) };
+    // the meter counts only what the official template needs; optional parts are often blank on purpose
+    const req = items.filter(i => !i.optional), done = req.filter(i => i.done).length;
+    return { items, done, total: req.length, pct: Math.round(100 * done / req.length), ready: done === req.length, optionalLeft: items.filter(i => i.optional && !i.done) };
   }
 
   g.PIRPA = Object.assign(g.PIRPA || {}, {
     ROSTER, KPIS, KPI_NOTES, SECTIONS, PROFILES, CURRENT, TEXT_KEYS,
     GR_ALL, GR_NAME, CRLA_LV, CRLA_LV_NAME, CRLA_GRP, CRLA_GRP_NAME, RMA_LV, RMA_LV_NAME, PHIL_GR, RMA_GR, AW_ROWS, AW_ROW_NAME, AW_LV, AW_LV_NAME,
-    gradesFor, norm, sameSchool, blankRecord, totals, completeness, num: n
+    gradesFor, norm, sameSchool, blankRecord, totals, completeness, OPTIONAL_SECTIONS, NONE_TEXT, num: n
   });
 })(typeof window !== 'undefined' ? window : globalThis);

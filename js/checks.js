@@ -66,7 +66,7 @@
     { const m = kp.mooe || {}; if (m.liquidated !== '' && m.liquidated != null && ![0, 1].includes(n(m.liquidated))) add('error', 'kpi:mooe', 'MOOE liquidated must be 1 (yes) or 0 (no).'); }
     /* 6. summary of accomplishments */
     // over-achievement needs a reason, not a reminder per cell: one reminder, gone once a reason is written
-    const explained = (rec.sections.underOver || []).some(u => ['physical', 'reason'].some(k => String(u[k] || '').trim().length > 10 && !/not yet determined|update once/i.test(u[k])));
+    const explained = (rec.sections.underOver || []).some(u => ['physical', 'reason'].some(k => String(u[k] || '').trim().length > 10 && !/not yet determined|update once|none this quarter/i.test(u[k])));
     const over = [];
     (rec.sections.summary || []).forEach((r, i) => {
       [['outTarget', 'outAcc', 'outputs'], ['actTarget', 'actAcc', 'activities'], ['finTarget', 'finAcc', 'financial']].forEach(([a, b, l]) => {

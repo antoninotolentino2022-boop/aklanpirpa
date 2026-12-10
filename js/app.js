@@ -147,12 +147,12 @@
     const rec = S.rec, prof = P.PROFILES[S.quarter], comp = P.completeness(rec);
     const kpiDone = comp.items.filter(i => i.key.startsWith('kpi:')), secDone = comp.items.filter(i => i.key.startsWith('sec:'));
     const chk = checksFor(rec, S.prev, S.profile), nErr = chk.filter(c => c.level === 'error').length;
-    const stepState = { profile: !!(S.profile && (S.profile.address || S.profile.logo || (S.profile.staff || []).length)), start: comp.items.find(i => i.key === 'conduct').done && comp.items.find(i => i.key === 'people').done, kpi: kpiDone.every(i => i.done), narr: secDone.every(i => i.done), photos: S.photos.length > 0, gen: rec.status !== 'draft' && !nErr };
+    const stepState = { profile: !!(S.profile && (S.profile.address || S.profile.logo || (S.profile.staff || []).length)), start: comp.items.find(i => i.key === 'people').done, kpi: kpiDone.every(i => i.done), narr: secDone.every(i => i.done || i.optional), photos: S.photos.length > 0, gen: rec.status !== 'draft' && !nErr };
     const back = Store.session.role !== 'school' ? `<button class="btn ghost" id="back">← Back to ${Store.session.role === 'district' ? 'district' : 'division'}</button>` : '';
     $('#main').innerHTML = `
       <div class="school-top">
         <div>${back}<h1>${esc(rec.schoolFull)}</h1><p class="sub">${esc(prof.label)} · District of ${esc(rec.district)} · School ID ${esc(rec.schoolId)} · <span class="st st-${rec.status}">${statusLabel(rec.status)}</span>${rec.source && rec.source.startsWith('imported') ? ' · from Excel' : ''}</p></div>
-        <div class="meter" title="${comp.done} of ${comp.total} parts done"><div class="meter-num">${comp.pct}%</div><div class="bar"><i style="width:${comp.pct}%"></i></div><div class="meter-l">complete</div></div>
+        ${comp.ready ? `<div class="meter ready" title="All required parts are in. Optional parts can stay blank."><div class="meter-num">Ready ✓</div><div class="meter-l">files can be downloaded</div></div>` : `<div class="meter" title="${comp.done} of ${comp.total} required parts done. You can download anytime; blank parts stay blank."><div class="meter-num">${comp.pct}%</div><div class="bar"><i style="width:${comp.pct}%"></i></div><div class="meter-l">of required parts</div></div>`}
       </div>
       ${readOnly() ? '<div class="banner">View only. ' + ((Store.session.role === 'district' || Store.session.role === 'super') ? '<button class="btn small" id="edit-for">Encode on behalf of this school</button>' : '') + '</div>' : ''}
       <div class="ws">
@@ -235,7 +235,8 @@
       <div class="drop" id="drop" tabindex="0"><b>Drop your PIRPA Excel file here</b> or <label class="link">choose a file<input type="file" id="xfile" accept=".xlsx,.xls,.xlsm" hidden data-ok="1"></label><br><span>Any quarter's school file works (e.g. last quarter's file to start from, or this quarter's template already filled up). Numbers, characterization notes, highlights, issues and insights are read automatically. You can correct anything after.</span></div>
       ${prevNote}
       <div id="imp-log"></div>
-      <h3>School PIRPA/MEA conduct</h3>
+      ${rec.source && rec.source.startsWith('imported') ? `<div class="ready-box"><b>✓ Your Excel is in. Your files are ready.</b><span>Everything was read from ${esc(rec.source.replace('imported: ', ''))}. Download now, or look over the steps first; nothing else is required.</span><button class="btn primary" data-go="gen">Download my files →</button></div>` : ''}
+      <h3>School PIRPA/MEA conduct <span class="opt">optional · your Excel can't hold this</span></h3>
       <div class="grid3">
         <label>Date of School PIRPA<input type="date" data-o="conduct" data-f="date" value="${esc(c.date)}"></label>
         <label>Venue<input data-o="conduct" data-f="venue" value="${esc(c.venue)}"></label>
@@ -278,7 +279,7 @@
       await Store.saveRecord(rec);
       const kp = Object.keys(got.kpi).map(k => P.KPIS[k].title), sc = Object.entries(got.sections).map(([k, v]) => `${P.SECTIONS[k].title} (${v.length})`);
       $('#imp-log').innerHTML = `<div class="ok-box"><b>Read from ${esc(f.name)}</b> (${esc(P.PROFILES[fromQ].label)} template)<br>Indicators: ${esc(kp.join(', '))}<br>${sc.length ? 'Sections: ' + esc(sc.join(', ')) + '<br>' : ''}${res.log.map(l => '⚠ ' + esc(l)).join('<br>')}</div>`;
-      toast('Imported. Check each step and fill what is missing.'); setTimeout(() => viewSchool(), 1600);
+      toast('Imported. Your files are ready.'); setTimeout(() => { S.step = 'start'; viewSchool(); window.scrollTo(0, 0); }, 1600);
     });
     inp.onchange = () => inp.files[0] && go(inp.files[0]);
     drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); }; drop.ondragleave = () => drop.classList.remove('over');
@@ -340,7 +341,8 @@
     const prof = P.PROFILES[S.quarter], rec = S.rec;
     $('#panel').innerHTML = `<h2>Accomplishments &amp; narrative</h2><p class="note">These are the parts the ${esc(prof.label)} template asks for, in its order.</p>
       ${prof.sections.map(([sid]) => { const def = P.SECTIONS[sid]; const list = rec.sections[sid] && rec.sections[sid].length ? rec.sections[sid] : [{}]; const cols = def.cols; return `
-      <section class="sec"><h3>${esc(def.title)}</h3>
+      <section class="sec"><h3>${esc(def.title)}${P.OPTIONAL_SECTIONS.includes(sid) ? ' <span class="opt">optional</span>' : ''}</h3>
+        ${P.OPTIONAL_SECTIONS.includes(sid) && !(rec.sections[sid] || []).some(r => Object.values(r).some(v => v !== '' && v != null)) ? `<p class="note">Nothing to report? <button class="btn small" data-none="${sid}">None this quarter</button></p>` : ''}
         <div class="scroll"><table class="edit"><thead><tr>${cols.map(c => `<th>${esc(c[1])}</th>`).join('')}<th></th></tr></thead><tbody>
         ${list.map((row, i) => `<tr>${cols.map(([f, , t]) => `<td>${t === 'n' ? `<input type="number" min="0" data-s="${sid}" data-i="${i}" data-f="${f}" value="${esc(row[f] == null ? '' : row[f])}">` : `<textarea rows="2" data-s="${sid}" data-i="${i}" data-f="${f}">${esc(row[f] || '')}</textarea>`}</td>`).join('')}<td><button class="x" data-del="${sid}:${i}" title="Remove row" aria-label="Remove row">×</button></td></tr>`).join('')}
         </tbody></table></div>
@@ -350,6 +352,7 @@
     wireNext();
     $('#panel').querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const sid = b.dataset.add; rec.sections[sid] = (rec.sections[sid] && rec.sections[sid].length ? rec.sections[sid] : [{}]); rec.sections[sid].push({}); scheduleSave(); viewSchool(); });
     $('#panel').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const [sid, i] = b.dataset.del.split(':'); (rec.sections[sid] || []).splice(+i, 1); scheduleSave(); viewSchool(); });
+    $('#panel').querySelectorAll('[data-none]').forEach(b => b.onclick = () => { const sid = b.dataset.none; rec.sections[sid] = [{ [P.SECTIONS[sid].cols[0][0]]: P.NONE_TEXT }]; scheduleSave(); viewSchool(); });
   }
 
   /* ----- step 4: photos & captions ----- */
@@ -388,13 +391,14 @@
   function stepGen() {
     const rec = S.rec, prof = P.PROFILES[S.quarter], comp = P.completeness(rec);
     const draft = P.draftPost(rec, S.quarter, null, S.profile);
-    const missing = comp.items.filter(i => !i.done);
+    const missing = comp.items.filter(i => !i.done && !i.optional);
     const chk = checksFor(rec, S.prev, S.profile), errs = chk.filter(c => c.level === 'error'), warns = chk.filter(c => c.level !== 'error');
     const stepOf = w => w.startsWith('kpi') ? 'kpi' : w.startsWith('sec') ? 'narr' : w === 'photos' ? 'photos' : w === 'post' ? 'gen' : 'start';
     const chkHtml = !chk.length ? '<div class="ok-box"><b>Data checks passed.</b> No inconsistencies found.</div>' : `<div class="checks-box"><h3>Data checks</h3>${[['error', errs, 'To fix before submitting'], ['warn', warns, 'To review']].filter(x => x[1].length).map(([lv, list, t]) => `<p class="ck-h ${lv}">${t} (${list.length})</p><ul class="ck">${list.map((c, i) => `<li class="${lv}">${esc(c.msg)} <span class="ck-act">${c.fix ? `<button class="btn small" data-fix="${chk.indexOf(c)}">${esc(c.fix.label)}</button>` : ''}<button class="btn small ghost" data-goto="${stepOf(c.where)}">Go there</button></span></li>`).join('')}</ul>`).join('')}${chk.filter(c => c.fix).length > 1 ? `<button class="btn small" id="fixall">Apply all ${chk.filter(c => c.fix).length} suggested fixes</button>` : ''}</div>`;
     $('#panel').innerHTML = `<h2>Check, generate &amp; submit</h2>${chkHtml}
       <div class="assist"><button class="btn small" id="fill-narr">Fill all empty narratives from the data</button><span class="note">KPI characterization and highlights, photo captions; the Post-PIRPA report is always drafted.</span></div>
-      ${missing.length ? `<div class="warn-box"><b>Not yet complete (${comp.done}/${comp.total}).</b> You can still generate; blank parts stay blank.<ul>${missing.map(i => `<li>${esc(i.label)}</li>`).join('')}</ul></div>` : '<div class="ok-box"><b>All parts complete.</b></div>'}
+      ${missing.length ? `<div class="warn-box"><b>Required parts still blank (${comp.done}/${comp.total} done).</b> You can still download; blank parts stay blank.<ul>${missing.map(i => `<li>${esc(i.label)}</li>`).join('')}</ul></div>` : '<div class="ok-box"><b>Ready ✓ All required parts are in.</b> Download below.</div>'}
+      ${comp.optionalLeft.length ? `<p class="note">Optional, left blank: ${comp.optionalLeft.map(i => esc(i.label)).join(', ')}. Fine to leave blank when there is nothing to report.</p>` : ''}
       <div class="outs">${OUT.map(([k, t, d, ext]) => `<button class="out" data-make="${k}"><span class="ext ${ext}">${ext.toUpperCase()}</span><b>${t}</b><small>${d}</small></button>`).join('')}
         <button class="out all" data-make="all"><span class="ext zip">ZIP</span><b>Download all five</b><small>For the usual upload link, if needed</small></button></div>
       <details class="post"><summary>Edit the Post-PIRPA Report text</summary>
