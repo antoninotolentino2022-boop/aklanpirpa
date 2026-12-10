@@ -19,11 +19,16 @@
     return out;
   }
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // another school's name as written in a report: its own place name + its own school type (or that type's short form)
+  const TYPE_ABBR = { 'elementary school': 'ES|E\\.S\\.', 'integrated school': 'IS', 'national high school': 'NHS', 'national school of fisheries': 'NSF' };
   function schoolNamePatterns(s) {
-    let base = String(s.full || '').replace(/\s+(Elementary School|Integrated School|National School of Fisheries|National High School|School)\b.*$/i, '').trim();
-    if (!base) base = String(s.name || '').replace(/\s+(ES|IS|NHS)$/i, '');
-    const words = base.split(/\s+/).map(w => esc(w).replace(/Camanci|Camansi/i, 'Camans?ci'));
-    return new RegExp('\\b' + words.join('\\s+') + '\\s+(Elementary School|Integrated School|National School of Fisheries|National High School|ES|IS|E\\.S\\.)(?![A-Za-z])', 'gi');
+    const m = String(s.full || '').match(/^(.*?)\s+(Elementary School|Integrated School|National School of Fisheries|National High School)\b/i);
+    let base, type;
+    if (m) { base = m[1].trim(); type = m[2]; }
+    else { const k = String(s.name || '').match(/^(.*?)\s+(ES|IS|NHS)$/i); base = k ? k[1] : String(s.name || ''); type = k ? { ES: 'Elementary School', IS: 'Integrated School', NHS: 'National High School' }[k[2].toUpperCase()] : 'School'; }
+    const words = base.split(/\s+/).filter(Boolean).map(w => esc(w).replace(/Camanci|Camansi/i, 'Camans?ci'));
+    const abbr = TYPE_ABBR[type.toLowerCase()];
+    return new RegExp('\\b' + words.join('\\s+') + '\\s+(' + esc(type).replace(/\s+/g, '\\s+') + (abbr ? '|' + abbr : '') + ')(?![A-Za-z])', 'gi');
   }
 
   function run(rec, opt) {
@@ -79,7 +84,8 @@
     if ((rec.sections.top3 || []).filter(x => x.target || x.actual).length > 3) add('error', 'sec:top3', 'Top Three Highlights has more than three rows.', { label: 'Keep the first three', apply: r => { r.sections.top3 = r.sections.top3.slice(0, 3); } });
 
     /* 7. copy-paste: other schools' names, wrong quarter words, wrong year */
-    const others = (opt.roster || P.ROSTER).filter(s => s.id !== rec.schoolId);
+    // skip any school whose name pattern would also match this school's own name
+    const others = (opt.roster || P.ROSTER).filter(s => s.id !== rec.schoolId && !schoolNamePatterns(s).test(rec.schoolFull || '') && !schoolNamePatterns(s).test(rec.school || ''));
     const myQ = prof.q, wrongQ = Object.keys(QWORD).filter(k => +k !== myQ).flatMap(k => QWORD[k].map(w => [w, k]));
     texts(rec).forEach(t => {
       const v = t.get() || ''; if (!v.trim()) return;
